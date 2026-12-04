@@ -30,12 +30,13 @@ class SearchEngine(private val db: Db, private val repo: IndexRepository) {
         sources: Set<Source> = Source.entries.toSet(),
         limit: Int = 20,
         perList: Int = 60,
+        maxDistance: Double = MAX_COSINE_DISTANCE,
     ): List<Hit> {
         if (sources.isEmpty()) return emptyList()
         val lists = mutableMapOf<Via, List<Ranked>>()
         if (queryVector != null) {
-            lists[Via.TEXT_VECTOR] = textVectorHits(queryVector, sources, perList)
-            if (sources.any { it.isImage }) lists[Via.IMAGE_VECTOR] = imageVectorHits(queryVector, sources.filter { it.isImage }.toSet(), perList)
+            lists[Via.TEXT_VECTOR] = textVectorHits(queryVector, sources, perList, maxDistance)
+            if (sources.any { it.isImage }) lists[Via.IMAGE_VECTOR] = imageVectorHits(queryVector, sources.filter { it.isImage }.toSet(), perList, maxDistance)
         }
         val ftsQuery = buildFtsQuery(query)
         if (ftsQuery != null) lists[Via.KEYWORD] = keywordHits(ftsQuery, sources, perList)
@@ -64,7 +65,7 @@ class SearchEngine(private val db: Db, private val repo: IndexRepository) {
         }
     }
 
-    private fun textVectorHits(q: FloatArray, sources: Set<Source>, k: Int): List<Ranked> {
+    private fun textVectorHits(q: FloatArray, sources: Set<Source>, k: Int, maxDistance: Double): List<Ranked> {
         val all = sources.size == Source.entries.size
         val raw: List<Triple<Long, Long, Double>> = if (db.vectorsEnabled) {
             db.read { c ->
@@ -82,11 +83,11 @@ class SearchEngine(private val db: Db, private val repo: IndexRepository) {
                 ) { Triple(it.getLong(0), it.getLong(1), cosineDistance(q, it.getBlob(2).toFloatArray())) }
             }
         }
-        return raw.filter { it.third <= MAX_COSINE_DISTANCE }.sortedBy { it.third }.take(k)
+        return raw.filter { it.third <= maxDistance }.sortedBy { it.third }.take(k)
             .mapIndexed { i, t -> Ranked(t.second, t.first, i + 1) }
     }
 
-    private fun imageVectorHits(q: FloatArray, sources: Set<Source>, k: Int): List<Ranked> {
+    private fun imageVectorHits(q: FloatArray, sources: Set<Source>, k: Int, maxDistance: Double): List<Ranked> {
         val raw: List<Pair<Long, Double>> = if (db.vectorsEnabled) {
             db.read { c ->
                 sources.flatMap { s ->
@@ -104,7 +105,7 @@ class SearchEngine(private val db: Db, private val repo: IndexRepository) {
                 ) { it.getLong(0) to cosineDistance(q, it.getBlob(1).toFloatArray()) }
             }
         }
-        return raw.filter { it.second <= MAX_COSINE_DISTANCE }.sortedBy { it.second }.take(k)
+        return raw.filter { it.second <= maxDistance }.sortedBy { it.second }.take(k)
             .mapIndexed { i, p -> Ranked(p.first, null, i + 1) }
     }
 

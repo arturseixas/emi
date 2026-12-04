@@ -1,0 +1,95 @@
+package app.emi.data
+
+import android.content.Context
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.runBlocking
+
+private val Context.dataStore by preferencesDataStore(name = "emi_settings")
+
+enum class BackendPref(val label: String) { AUTO("Auto"), NPU("NPU"), GPU("GPU"), CPU("CPU") }
+
+/** Fontes de indexação que o usuário pode ligar e desligar. */
+enum class IndexSource(val key: String, val label: String) {
+    PHOTOS("photos", "Fotos"),
+    SCREENSHOTS("screenshots", "Prints"),
+    AUDIO("audio", "Gravações de áudio"),
+    FOLDERS("folders", "Pastas escolhidas"),
+}
+
+data class AppSettings(
+    val llmModel: String = "gemma4-e4b",
+    val embedModel: String = "eg2-tv-440m",
+    val whisperModel: String = "whisper-base-q5",
+    val backend: BackendPref = BackendPref.AUTO,
+    val wifiOnlyDownloads: Boolean = true,
+    val webDefault: Boolean = false,
+    val sources: Set<IndexSource> = emptySet(),
+    val whatsappCapture: Boolean = false,
+    val mailAddress: String = "",
+    val userName: String = "",
+    val transcribeLanguage: String = "pt",
+    val searchRegion: String = "br-pt",
+)
+
+class Settings(private val context: Context) {
+    private object K {
+        val llm = stringPreferencesKey("llm_model")
+        val embed = stringPreferencesKey("embed_model")
+        val whisper = stringPreferencesKey("whisper_model")
+        val backend = stringPreferencesKey("backend")
+        val wifiOnly = booleanPreferencesKey("wifi_only")
+        val web = booleanPreferencesKey("web_default")
+        val sources = stringSetPreferencesKey("sources")
+        val wa = booleanPreferencesKey("wa_capture")
+        val mail = stringPreferencesKey("mail_address")
+        val name = stringPreferencesKey("user_name")
+        val lang = stringPreferencesKey("transcribe_lang")
+        val region = stringPreferencesKey("search_region")
+    }
+
+    val flow: Flow<AppSettings> = context.dataStore.data.map { it.toSettings() }
+
+    suspend fun current(): AppSettings = flow.first()
+
+    /** Para chamadas fora de corrotina (ex.: receptores). Evite na thread principal. */
+    fun blocking(): AppSettings = runBlocking { current() }
+
+    private fun Preferences.toSettings() = AppSettings(
+        llmModel = this[K.llm] ?: "gemma4-e4b",
+        embedModel = this[K.embed] ?: "eg2-tv-440m",
+        whisperModel = this[K.whisper] ?: "whisper-base-q5",
+        backend = this[K.backend]?.let { runCatching { BackendPref.valueOf(it) }.getOrNull() } ?: BackendPref.AUTO,
+        wifiOnlyDownloads = this[K.wifiOnly] ?: true,
+        webDefault = this[K.web] ?: false,
+        sources = this[K.sources]?.mapNotNull { k -> IndexSource.entries.firstOrNull { it.key == k } }?.toSet() ?: emptySet(),
+        whatsappCapture = this[K.wa] ?: false,
+        mailAddress = this[K.mail] ?: "",
+        userName = this[K.name] ?: "",
+        transcribeLanguage = this[K.lang] ?: "pt",
+        searchRegion = this[K.region] ?: "br-pt",
+    )
+
+    suspend fun setLlm(id: String) = context.dataStore.edit { it[K.llm] = id }
+    suspend fun setEmbed(id: String) = context.dataStore.edit { it[K.embed] = id }
+    suspend fun setWhisper(id: String) = context.dataStore.edit { it[K.whisper] = id }
+    suspend fun setBackend(b: BackendPref) = context.dataStore.edit { it[K.backend] = b.name }
+    suspend fun setWifiOnly(v: Boolean) = context.dataStore.edit { it[K.wifiOnly] = v }
+    suspend fun setWebDefault(v: Boolean) = context.dataStore.edit { it[K.web] = v }
+    suspend fun setSource(s: IndexSource, on: Boolean) = context.dataStore.edit { p ->
+        val cur = p[K.sources].orEmpty().toMutableSet()
+        if (on) cur += s.key else cur -= s.key
+        p[K.sources] = cur
+    }
+    suspend fun setWhatsappCapture(v: Boolean) = context.dataStore.edit { it[K.wa] = v }
+    suspend fun setMailAddress(v: String) = context.dataStore.edit { it[K.mail] = v.trim() }
+    suspend fun setUserName(v: String) = context.dataStore.edit { it[K.name] = v.trim() }
+    suspend fun setTranscribeLanguage(v: String) = context.dataStore.edit { it[K.lang] = v }
+}

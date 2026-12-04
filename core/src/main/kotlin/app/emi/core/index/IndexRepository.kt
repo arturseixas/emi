@@ -21,7 +21,12 @@ class IndexRepository(private val db: Db, private val clock: () -> Long = System
     data class UpsertResult(val id: Long, val needsIndexing: Boolean)
 
     /** Registra/atualiza um item encontrado. Se não mudou desde a última indexação, nada a fazer. */
-    fun upsertDiscovered(d: Discovered): UpsertResult = db.transaction { c ->
+    fun upsertDiscovered(d: Discovered): UpsertResult = db.transaction { c -> upsertIn(c, d) }
+
+    /** Varredura em lote: uma transação só para milhares de fotos. */
+    fun upsertAll(list: List<Discovered>): List<UpsertResult> = db.transaction { c -> list.map { upsertIn(c, it) } }
+
+    private fun upsertIn(c: SQLiteConnection, d: Discovered): UpsertResult {
         val existing = c.queryOne("SELECT id, modified_at, size_bytes, status FROM items WHERE uri=?", d.uri) {
             Triple(it.getLong(0), it.getLong(1) to it.getLong(2), it.getText(3))
         }
@@ -30,7 +35,7 @@ class IndexRepository(private val db: Db, private val clock: () -> Long = System
                 "INSERT INTO items(source, uri, title, mime, size_bytes, created_at, modified_at, status, meta) VALUES(?,?,?,?,?,?,?,?,?)",
                 d.source.id, d.uri, d.title, d.mime, d.sizeBytes, d.createdAt, d.modifiedAt, ItemStatus.PENDING.id, encodeMeta(d.meta),
             )
-            UpsertResult(c.lastInsertId(), true)
+            return UpsertResult(c.lastInsertId(), true)
         } else {
             val (id, prev, status) = existing
             val changed = prev.first != d.modifiedAt || prev.second != d.sizeBytes
@@ -42,7 +47,7 @@ class IndexRepository(private val db: Db, private val clock: () -> Long = System
                 )
                 if (db.vectorsEnabled) c.exec("DELETE FROM vec_images WHERE rowid=?", id)
             }
-            UpsertResult(id, changed || status == ItemStatus.PENDING.id)
+            return UpsertResult(id, changed || status == ItemStatus.PENDING.id)
         }
     }
 
@@ -211,6 +216,21 @@ class IndexRepository(private val db: Db, private val clock: () -> Long = System
 
     fun failures(limit: Int = 50): List<Item> = db.read { c ->
         c.queryList("SELECT $ITEM_COLS FROM items WHERE status IN ('failed','skipped') ORDER BY indexed_at DESC LIMIT ?", limit) { readItem(it) }
+    }
+
+    /** Esquece todos os vetores (o modelo de embedding mudou): o texto e o FTS continuam, os vetores são refeitos. */
+    fun resetEmbeddings() = db.transaction { c ->
+        if (db.vectorsEnabled) {
+            c.exec("DELETE FROM vec_chunks")
+            c.exec("DELETE FROM vec_images")
+        }
+        c.exec("UPDATE chunks SET embedded=0, vec_blob=NULL")
+        c.exec("UPDATE items SET has_image_vec=0, image_vec_blob=NULL")
+    }
+
+    /** Conta itens por estado, para a tela de sistema. */
+    fun totals(): Map<ItemStatus, Int> = db.read { c ->
+        c.queryList("SELECT status, COUNT(*) FROM items GROUP BY status") { ItemStatus.of(it.getText(0)) to it.getLong(1).toInt() }.toMap()
     }
 
     /** Apaga todo o índice de uma fonte (quando o usuário desliga a fonte). */

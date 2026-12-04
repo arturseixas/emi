@@ -83,16 +83,30 @@ data class Discovered(
 
 data class SourceStats(val source: Source, val total: Int, val indexed: Int, val pending: Int, val failed: Int)
 
-enum class EmbedTask(val prefix: String) {
-    DOCUMENT("task: search result | text: "),
-    QUERY("task: search query | text: "),
-    SIMILARITY("task: sentence similarity | text: "),
+/**
+ * Prefixos de tarefa do EmbeddingGemma 2 (model card google/embeddinggemma-2, "Task Instruction Prefixes").
+ * Consultas usam `task: search result | query: ...`; documentos usam `title: ... | text: ...`
+ * (com `title: none` quando não há título). Imagens não levam prefixo.
+ */
+enum class EmbedTask {
+    DOCUMENT,
+    QUERY,
+    SIMILARITY;
+
+    fun format(text: String, title: String? = null): String = when (this) {
+        DOCUMENT -> "title: ${title?.trim()?.takeIf { it.isNotEmpty() }?.replace('|', '/') ?: "none"} | text: $text"
+        QUERY -> "task: search result | query: $text"
+        SIMILARITY -> "task: sentence similarity | query: $text"
+    }
 }
+
+/** Texto a ser vetorizado, com o título opcional do documento de origem. */
+data class EmbedInput(val text: String, val title: String? = null)
 
 /** Gera embeddings no aparelho (EmbeddingGemma 2 via LiteRT-LM no app). */
 interface Embedder {
     val dimension: Int
     val supportsImages: Boolean
-    suspend fun embedTexts(texts: List<String>, task: EmbedTask): List<FloatArray>
+    suspend fun embedTexts(inputs: List<EmbedInput>, task: EmbedTask): List<FloatArray>
     suspend fun embedImage(encodedImage: ByteArray): FloatArray
 }

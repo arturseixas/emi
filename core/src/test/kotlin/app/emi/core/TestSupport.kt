@@ -2,6 +2,7 @@ package app.emi.core
 
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import app.emi.core.db.Db
+import app.emi.core.index.EmbedInput
 import app.emi.core.index.EmbedTask
 import app.emi.core.index.Embedder
 import java.io.File
@@ -14,7 +15,7 @@ import kotlin.math.sqrt
 class HashingTestEmbedder(override val dimension: Int = 768) : Embedder {
     override val supportsImages = true
 
-    override suspend fun embedTexts(texts: List<String>, task: EmbedTask): List<FloatArray> = texts.map { vec(it) }
+    override suspend fun embedTexts(inputs: List<EmbedInput>, task: EmbedTask): List<FloatArray> = inputs.map { vec(it.text) }
 
     /** "Imagem" de teste: os bytes são um texto UTF-8 que descreve a cena. */
     override suspend fun embedImage(encodedImage: ByteArray): FloatArray = vec(String(encodedImage))

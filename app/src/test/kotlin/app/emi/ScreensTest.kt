@@ -1,0 +1,160 @@
+package app.emi
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.hasSetTextAction
+
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.emi.agent.UiAction
+import app.emi.agent.UiExtra
+import app.emi.agent.UiSource
+import app.emi.core.index.ChunkKind
+import app.emi.core.index.Discovered
+import app.emi.core.index.NewChunk
+import app.emi.core.index.Source
+import app.emi.core.whatsapp.WhatsAppExportParser
+import app.emi.ui.EmiRoot
+import app.emi.ui.LocalGraph
+import app.emi.ui.theme.EmiTheme
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import kotlinx.serialization.json.Json
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Renderiza as telas reais do app (Robolectric + gráficos nativos) com dados de TESTE inseridos no banco.
+ * As imagens vão para app/build/outputs/roborazzi/.
+ */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w412dp-h892dp-xxhdpi")
+@OptIn(ExperimentalRoborazziApi::class)
+class ScreensTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val g get() = EmiApp.graphOf(compose.activity)
+    private fun out(name: String) = "build/outputs/roborazzi/$name.png"
+
+    private fun show() {
+        compose.setContent {
+            CompositionLocalProvider(LocalGraph provides g) { EmiTheme { EmiRoot(null) {} } }
+        }
+        compose.waitForIdle()
+    }
+
+    private fun tab(label: String) { compose.onNodeWithText(label, ignoreCase = true).performClick(); compose.waitForIdle() }
+    private fun chip(label: String) { compose.onNodeWithText(label, ignoreCase = true).performScrollTo().performClick(); compose.waitForIdle() }
+
+    /** Listas carregam em Dispatchers.IO, que o waitForIdle não acompanha. */
+    private fun waitText(text: String, substring: Boolean = false) {
+        compose.waitUntil(15_000) { compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+    }
+
+    private fun seedIndex() {
+        val now = System.currentTimeMillis()
+        fun add(src: Source, uri: String, title: String, mime: String, vararg chunks: NewChunk) {
+            val r = g.index.upsertDiscovered(Discovered(src, uri, title, mime, 120_000, now - 86_400_000, now - 86_400_000))
+            g.index.replaceChunks(r.id, chunks.toList())
+            g.index.markIndexed(r.id)
+        }
+        add(Source.PDF, "content://teste/contrato.pdf", "contrato-aluguel.pdf", "application/pdf",
+            NewChunk(ChunkKind.TEXT, "CONTRATO DE LOCAÇÃO RESIDENCIAL. Valor mensal do aluguel: R$ 2.300,00, reajuste anual pelo IPCA.", page = 1),
+            NewChunk(ChunkKind.TEXT, "Cláusula 7: o vencimento do aluguel é todo dia 5.", page = 2))
+        add(Source.SCREENSHOT, "content://teste/print1.png", "Screenshot_pix.png", "image/png",
+            NewChunk(ChunkKind.META, "Print de 03/12/2026 · pasta Screenshots"),
+            NewChunk(ChunkKind.OCR, "Pix enviado R$ 2.300,00 para Imobiliária Central. Aluguel dezembro."))
+        add(Source.AUDIO, "content://teste/reuniao.m4a", "Gravação reunião.m4a", "audio/mp4",
+            NewChunk(ChunkKind.TRANSCRIPT, "Ficou combinado renovar o contrato de aluguel por mais 30 meses.", startMs = 125_000, endMs = 160_000))
+        val n = g.notes.create("Wi-fi do escritório", "A senha fica com a Ana da recepção.")
+        g.indexer.indexNote(n)
+        g.notes.create("Compras", "Pão, café, filtro de água")
+    }
+
+    private fun seedWhatsApp() {
+        val txt = """
+            03/12/2026 19:02 - Mãe: Filho, vem jantar amanhã?
+            03/12/2026 19:05 - Eu: Vou sim!
+            04/12/2026 08:10 - Mãe: Traz o pão de queijo 😄
+        """.trimIndent()
+        g.whatsapp.insert(WhatsAppExportParser.parse(txt, "Mãe"))
+        g.indexer.indexWhatsAppChats(setOf("Mãe"))
+    }
+
+    private fun seedChat() {
+        val json = Json { encodeDefaults = true }
+        g.chats.add(1, "user", "Quanto é o aluguel e quando vence?")
+        val extra = UiExtra(
+            sources = listOf(
+                UiSource(1, 1, "contrato-aluguel.pdf", "PDF", "content://teste/contrato.pdf", "página 1", "Valor mensal do aluguel: R$ 2.300,00"),
+                UiSource(2, 1, "contrato-aluguel.pdf", "PDF", "content://teste/contrato.pdf", "página 2", "vencimento do aluguel é todo dia 5"),
+            ),
+            trace = listOf("Buscou no celular: \"aluguel vencimento\" (2)"),
+        )
+        g.chats.add(1, "assistant", "O aluguel é R$ 2.300,00 por mês [1] e vence todo dia 5 [2].", json.encodeToString(UiExtra.serializer(), extra))
+        g.chats.add(1, "user", "Manda um email pra imobiliaria@exemplo.com avisando que pago dia 5.")
+        val extra2 = UiExtra(actions = listOf(UiAction("a1", "email_send", "{}", "Enviar email?", "Para: imobiliaria@exemplo.com\nAssunto: Aluguel de dezembro\n\nOlá! Confirmo o pagamento no dia 5.", confirm = true, buttonText = "Enviar")))
+        g.chats.add(1, "assistant", "Preparei o rascunho. Ele só sai se você tocar em Enviar e confirmar.", json.encodeToString(UiExtra.serializer(), extra2))
+    }
+
+    @Test fun chatVazio() { show(); compose.onRoot().captureRoboImage(out("01_chat_vazio")) }
+
+    @Test fun chatComFontesECartao() {
+        seedIndex(); seedChat(); show()
+        compose.onRoot().captureRoboImage(out("02_chat_fontes_cartao"))
+        compose.onNodeWithText("Enviar", ignoreCase = true).performClick()
+        compose.waitForIdle()
+        captureScreenRoboImage(out("03_chat_confirmar_envio"))
+    }
+
+    @Test fun busca() {
+        seedIndex(); show(); tab("BUSCA")
+        compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput("aluguel")
+        compose.onAllNodes(hasSetTextAction()).onFirst().performImeAction()
+        waitText("Busca só por palavras", substring = true)
+        compose.onRoot().captureRoboImage(out("04_busca"))
+    }
+
+    @Test fun arquivos() { seedIndex(); show(); tab("ARQUIVOS"); waitText("Compras"); compose.onRoot().captureRoboImage(out("05_arquivos_notas")) }
+
+    @Test fun caixaEmailSemConta() { show(); tab("CAIXA"); compose.onRoot().captureRoboImage(out("06_caixa_email")) }
+
+    @Test fun caixaWhatsApp() {
+        seedWhatsApp(); show(); tab("CAIXA"); tab("WhatsApp"); waitText("Mãe")
+        compose.onRoot().captureRoboImage(out("07_caixa_whatsapp"))
+        compose.onNodeWithText("Mãe").performClick(); waitText("Traz o pão de queijo", substring = true)
+        compose.onRoot().captureRoboImage(out("08_whatsapp_conversa"))
+    }
+
+    @Test fun caixaLembretes() {
+        g.reminders.add("Ligar para o banco", System.currentTimeMillis() + 3 * 3600_000L)
+        show(); tab("CAIXA"); tab("Lembretes"); waitText("Ligar para o banco")
+        compose.onRoot().captureRoboImage(out("09_caixa_lembretes"))
+    }
+
+    @Test fun sistemaModelos() { show(); tab("SISTEMA"); compose.onRoot().captureRoboImage(out("10_sistema_modelos")) }
+
+    @Test fun sistemaIndexacao() { seedIndex(); show(); tab("SISTEMA"); tab("Indexação"); waitText("Nota"); compose.onRoot().captureRoboImage(out("11_sistema_indexacao")) }
+
+    @Test fun sistemaEmail() { show(); tab("SISTEMA"); tab("Email"); compose.onRoot().captureRoboImage(out("12_sistema_email")) }
+
+    @Test fun sistemaRegistro() {
+        g.egress.onEgress("html.duckduckgo.com", "POST", "Busca na web: previsão do tempo", 120, 18_000, 200, "")
+        show(); tab("SISTEMA"); chip("Registro de saída"); waitText("html.duckduckgo.com")
+        compose.onRoot().captureRoboImage(out("13_sistema_registro"))
+    }
+}

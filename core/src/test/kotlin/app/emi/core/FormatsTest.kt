@@ -6,6 +6,7 @@ import app.emi.core.docs.Block
 import app.emi.core.docs.Csv
 import app.emi.core.docs.Docx
 import app.emi.core.docs.SimpleMarkdown
+import app.emi.core.index.EmbedTask
 import app.emi.core.text.Chunker
 import app.emi.core.time.DateParsing
 import com.google.common.truth.Truth.assertThat
@@ -119,5 +120,13 @@ class FormatsTest {
         assertThat(DateParsing.parseLocal("2026-12-05T17:00:00Z", z)!!.hour).isEqualTo(14)
         assertThat(DateParsing.parseLocal("amanhã", z)).isNull()
         assertThat(DateParsing.calendarDays(listOf("seg", "Quarta-feira", "sáb", "xx"))).containsExactly(2, 4, 7).inOrder()
+    }
+
+    @Test
+    fun `prefixos do embeddinggemma 2 seguem o model card`() {
+        assertThat(EmbedTask.QUERY.format("conta de luz")).isEqualTo("task: search result | query: conta de luz")
+        assertThat(EmbedTask.DOCUMENT.format("Total R$ 90", "fatura.pdf")).isEqualTo("title: fatura.pdf | text: Total R$ 90")
+        assertThat(EmbedTask.DOCUMENT.format("abc", null)).isEqualTo("title: none | text: abc")
+        assertThat(EmbedTask.DOCUMENT.format("abc", "a|b")).isEqualTo("title: a/b | text: abc")
     }
 }

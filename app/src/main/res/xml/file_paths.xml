@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <files-path name="emi_files" path="exports/" />
+    <files-path name="imported" path="imported/" />
+    <cache-path name="emi_cache" path="share/" />
+</paths>

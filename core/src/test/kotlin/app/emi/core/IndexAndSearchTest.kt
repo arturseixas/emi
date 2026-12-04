@@ -4,6 +4,7 @@ import app.emi.core.db.longValue
 import app.emi.core.db.queryOne
 import app.emi.core.index.ChunkKind
 import app.emi.core.index.Discovered
+import app.emi.core.index.EmbedInput
 import app.emi.core.index.EmbedTask
 import app.emi.core.index.IndexRepository
 import app.emi.core.index.ItemStatus
@@ -33,7 +34,7 @@ class IndexAndSearchTest {
             repo.markIndexed(id)
         }
         val pending = repo.chunksNeedingEmbedding(100)
-        val vecs = emb.embedTexts(pending.map { it.text }, EmbedTask.DOCUMENT)
+        val vecs = emb.embedTexts(pending.map { EmbedInput(it.text, it.title) }, EmbedTask.DOCUMENT)
         repo.setChunkEmbeddings(pending.zip(vecs))
     }
 
@@ -126,5 +127,22 @@ class IndexAndSearchTest {
         val db2 = app.emi.core.db.Db(driver, java.io.File(dir, "emi.db").absolutePath, vectorsEnabled = true, embeddingDim = 256)
         assertThat(IndexRepository(db2).countChunksNeedingEmbedding()).isEqualTo(1)
         db2.close()
+    }
+
+    @Test
+    fun `trocar modelo de embedding zera vetores mas mantem busca por palavra`() = kotlinx.coroutines.runBlocking {
+        val (db, _) = TestDb.open(vectors = true)
+        val repo = app.emi.core.index.IndexRepository(db)
+        val emb = HashingTestEmbedder()
+        val id = repo.upsertDiscovered(app.emi.core.index.Discovered(app.emi.core.index.Source.NOTE, "emi://note/1", "Lista", "text/plain", 10, 1, 1)).id
+        repo.replaceChunks(id, listOf(app.emi.core.index.NewChunk(app.emi.core.index.ChunkKind.TEXT, "comprar abacaxi e leite")))
+        repo.setChunkEmbeddings(repo.chunksNeedingEmbedding(10).map { it to emb.vec(it.text) })
+        repo.markIndexed(id)
+        assertThat(repo.countChunksNeedingEmbedding()).isEqualTo(0)
+        repo.resetEmbeddings()
+        assertThat(repo.countChunksNeedingEmbedding()).isEqualTo(1)
+        val hits = app.emi.core.index.SearchEngine(db, repo).search("abacaxi", null)
+        assertThat(hits.single().item.id).isEqualTo(id)
+        db.close()
     }
 }

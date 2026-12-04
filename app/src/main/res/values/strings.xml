@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Emi</string>
+    <string name="wa_listener_label">Emi · leitura de notificações do WhatsApp</string>
+    <string name="channel_work">Trabalho do Emi</string>
+    <string name="channel_reminders">Lembretes</string>
+</resources>

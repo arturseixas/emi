@@ -15,7 +15,6 @@ sqlite = "2.7.1"
 litertlm = "0.20.1"
 litert = "2.4.1"
 mlkitText = "16.0.1"
-mlkitLabel = "17.0.9"
 okhttp = "5.5.1"
 jsoup = "1.24.1"
 pdfbox = "2.0.27.0"
@@ -58,7 +57,6 @@ sqlite-bundled = { module = "androidx.sqlite:sqlite-bundled", version.ref = "sql
 litertlm-android = { module = "com.google.ai.edge.litertlm:litertlm-android", version.ref = "litertlm" }
 litert-npu-google-tensor = { module = "com.google.ai.edge.litert:litert-npu-runtime-google-tensor", version.ref = "litert" }
 mlkit-text = { module = "com.google.mlkit:text-recognition", version.ref = "mlkitText" }
-mlkit-label = { module = "com.google.mlkit:image-labeling", version.ref = "mlkitLabel" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 okhttp-mockwebserver = { module = "com.squareup.okhttp3:mockwebserver", version.ref = "okhttp" }
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
