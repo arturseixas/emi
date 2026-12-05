@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="emi_bg">#FFEDEDED</color>
+    <color name="emi_surface">#FFFFFFFF</color>
+    <color name="emi_ink">#FF000000</color>
+    <color name="emi_ink_dim">#FF666666</color>
+    <color name="emi_accent">#FFD71921</color>
+    <color name="emi_shortcut_bg">#FF000000</color>
 </resources>

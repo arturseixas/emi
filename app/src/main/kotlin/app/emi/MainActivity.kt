@@ -19,15 +19,17 @@ import app.emi.ui.theme.EmiTheme
 
 class MainActivity : ComponentActivity() {
     private var shared by mutableStateOf<SharedPayload?>(null)
+    /** Pedido vindo da sobreposição: abrir uma fonte, uma nota, os modelos ou o chat. */
+    private var open by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null) shared = parse(intent)
+        if (savedInstanceState == null) { shared = parse(intent); open = intent?.getStringExtra(EXTRA_OPEN) }
         val graph = EmiApp.graphOf(this)
         setContent {
             CompositionLocalProvider(LocalGraph provides graph) {
-                EmiTheme { EmiRoot(shared, onSharedHandled = { shared = null }) }
+                EmiTheme { EmiRoot(shared, onSharedHandled = { shared = null }, open = open, onOpenHandled = { open = null }) }
             }
         }
     }
@@ -35,6 +37,11 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         parse(intent)?.let { shared = it }
+        intent.getStringExtra(EXTRA_OPEN)?.let { open = it }
+    }
+
+    companion object {
+        const val EXTRA_OPEN = "app.emi.extra.OPEN"
     }
 
     /** Conteúdo compartilhado por outro app (botão Compartilhar). Nada é processado sem o usuário escolher o que fazer. */

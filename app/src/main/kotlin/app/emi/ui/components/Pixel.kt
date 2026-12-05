@@ -59,7 +59,10 @@ enum class Glyph(vararg rows: String) {
     LINES(".......", "XXXXXXX", ".......", "XXXXXXX", ".......", "XXXX...", "......."),
     INFO("...X...", ".......", "...X...", "...X...", "...X...", "...X...", "..XXX.."),
     FOLDER("XXX....", "X..XXXX", "X.....X", "X.....X", "X.....X", "X.....X", "XXXXXXX"),
-    PDF("XXXXXX.", "X....XX", "X.XX..X", "X.X.X.X", "X.XX..X", "X.X...X", "XXXXXXX");
+    PDF("XXXXXX.", "X....XX", "X.XX..X", "X.X.X.X", "X.XX..X", "X.X...X", "XXXXXXX"),
+    MIC("..XXX..", "..XXX..", "X.XXX.X", "X.XXX.X", ".X...X.", "..XXX..", "...X..."),
+    BOLT("....XX.", "...XX..", "..XX...", ".XXXXX.", "...XX..", "..XX...", ".XX...."),
+    EXPAND("XXX.XXX", "XX...XX", "X.....X", ".......", "X.....X", "XX...XX", "XXX.XXX");
 
     val bits: List<String> = rows.toList()
 }
@@ -80,7 +83,7 @@ fun PixelIcon(glyph: Glyph, modifier: Modifier = Modifier, size: Dp = 18.dp, tin
     }
 }
 
-enum class Mood { IDLE, THINK, HAPPY, ALERT, SLEEP }
+enum class Mood { IDLE, THINK, HAPPY, ALERT, SLEEP, LISTEN, SPEAK }
 
 /** Pontos em anéis concêntricos (1 + 6 + 12 + 18): o símbolo do Emi. */
 private data class OrbDot(val ring: Int, val x: Float, val y: Float)
@@ -98,14 +101,15 @@ private val ORB: List<OrbDot> = buildList {
 
 /**
  * O Emi como matriz de pontos. Parado: pontos fixos. Pensando: uma onda corre do centro para fora.
- * Alerta: o ponto central fica vermelho. Sem modelo: pontos apagados.
+ * Ouvindo: o centro fica vermelho (microfone aberto) e os anéis acendem com o volume da voz.
+ * Falando: os anéis pulsam. Alerta: centro vermelho. Sem modelo: pontos apagados.
  */
 @Composable
-fun DotOrb(mood: Mood, modifier: Modifier = Modifier, size: Dp = 64.dp, animate: Boolean = true) {
+fun DotOrb(mood: Mood, modifier: Modifier = Modifier, size: Dp = 64.dp, animate: Boolean = true, level: Float = 0f) {
     val c = Emi.colors
-    val phase = if (animate && mood == Mood.THINK) {
+    val phase = if (animate && (mood == Mood.THINK || mood == Mood.SPEAK)) {
         val t = rememberInfiniteTransition(label = "onda")
-        t.animateFloat(0f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart), label = "fase").value
+        t.animateFloat(0f, 1f, infiniteRepeatable(tween(if (mood == Mood.SPEAK) 900 else 1100, easing = LinearEasing), RepeatMode.Restart), label = "fase").value
     } else -1f
     Canvas(modifier.size(size).semantics { contentDescription = "Emi" }) {
         val step = this.size.minDimension / 7.4f
@@ -115,12 +119,22 @@ fun DotOrb(mood: Mood, modifier: Modifier = Modifier, size: Dp = 64.dp, animate:
                 Mood.SLEEP -> c.inkFaint
                 else -> c.ink
             }
-            val color = if (d.ring == 0 && (mood == Mood.ALERT || mood == Mood.THINK)) c.accent else base
-            val alpha = if (phase >= 0f) {
-                val dist = kotlin.math.abs(phase * 4f - d.ring)
-                (1f - dist / 1.6f).coerceIn(0.25f, 1f)
-            } else if (mood == Mood.SLEEP) 0.8f else 1f
-            val r = step * (0.36f - d.ring * 0.05f)
+            val color = if (d.ring == 0 && (mood == Mood.ALERT || mood == Mood.THINK || mood == Mood.LISTEN)) c.accent else base
+            val alpha = when {
+                mood == Mood.LISTEN -> if (d.ring == 0 || level * 3.4f >= d.ring - 0.4f) 1f else 0.28f
+                mood == Mood.SPEAK && phase >= 0f -> {
+                    val wave = (kotlin.math.sin((phase - d.ring * 0.18f) * 2 * Math.PI).toFloat() + 1f) / 2f
+                    0.35f + 0.65f * wave
+                }
+                phase >= 0f -> {
+                    val dist = kotlin.math.abs(phase * 4f - d.ring)
+                    (1f - dist / 1.6f).coerceIn(0.25f, 1f)
+                }
+                mood == Mood.SLEEP -> 0.8f
+                else -> 1f
+            }
+            val grow = if (mood == Mood.LISTEN && d.ring > 0 && level * 3.4f >= d.ring - 0.4f) 1.15f else 1f
+            val r = step * (0.36f - d.ring * 0.05f) * grow
             drawCircle(color.copy(alpha = color.alpha * alpha), r, Offset(center.x + d.x * step, center.y + d.y * step))
         }
     }

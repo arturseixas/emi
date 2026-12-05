@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="emi_bg">#FF000000</color>
+    <color name="emi_surface">#FF151515</color>
+    <color name="emi_ink">#FFFFFFFF</color>
+    <color name="emi_ink_dim">#FF9B9B9B</color>
 </resources>

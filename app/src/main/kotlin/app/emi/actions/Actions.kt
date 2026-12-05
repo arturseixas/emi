@@ -139,6 +139,7 @@ class BootReceiver : BroadcastReceiver() {
         Thread {
             try {
                 g.reminders.upcoming().filter { it.state == "scheduled" && it.at > now }.forEach { g.actions.arm(it.id, it.at) }
+                if (intent.action == Intent.ACTION_BOOT_COMPLETED && g.settings.blocking().bubble) app.emi.quick.QuickAccess.showBubble(context)
             } finally {
                 pending.finish()
             }

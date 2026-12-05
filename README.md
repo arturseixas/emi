@@ -1,11 +1,13 @@
 # Emi
 
-Assistente pessoal com IA local para Android. O Emi indexa fotos, prints, PDFs, documentos, áudios, notas e conversas do WhatsApp, responde perguntas citando o arquivo de origem e executa tarefas (arquivos, pesquisa na web, email, WhatsApp, agenda, alarmes e lembretes). A indexação e os modelos rodam no aparelho, sem PC, VPS, Termux ou serviço em nuvem.
+Assistente pessoal com IA local para Android. O Emi indexa fotos, prints, PDFs, documentos, áudios, notas e conversas do WhatsApp, responde perguntas citando o arquivo de origem e executa tarefas (arquivos, pesquisa na web, email, WhatsApp, agenda, alarmes e lembretes). Também controla o celular (lanterna, timer, alarme, música, volume, silencioso, câmera, abrir apps), conversa por voz e abre por cima de qualquer app pelo botão liga/desliga, pelo bloco das Configurações rápidas, por widgets ou por uma bolha flutuante. A indexação e os modelos rodam no aparelho, sem PC, VPS, Termux ou serviço em nuvem.
 
 Aparelho alvo: **Pixel 10 Pro** (Tensor G5, 16 GB). Requer Android 13 ou mais novo, processador arm64.
 
-| Chat com Markdown e fonte | Ligar fonte pelo chat | Tema claro | Caixa › WhatsApp (claro) |
+| Por cima de qualquer app | Comando no celular | Modo de voz | Sistema › Voz e atalhos |
 |---|---|---|---|
+| ![](docs/screenshots/19_rapido_vazio.png) | ![](docs/screenshots/20_rapido_comando.png) | ![](docs/screenshots/22_voz_ouvindo.png) | ![](docs/screenshots/18_sistema_voz_atalhos.png) |
+| **Chat com Markdown e fonte** | **Ligar fonte pelo chat** | **Tema claro** | **Caixa › WhatsApp (claro)** |
 | ![](docs/screenshots/14_chat_markdown.png) | ![](docs/screenshots/15_chat_ligar_prints.png) | ![](docs/screenshots/16_claro_chat.png) | ![](docs/screenshots/17_claro_whatsapp.png) |
 | **Chat vazio** | **Confirmação de envio** | **Busca** | **Sistema › Modelos** |
 | ![](docs/screenshots/01_chat_vazio.png) | ![](docs/screenshots/03_chat_confirmar_envio.png) | ![](docs/screenshots/04_busca.png) | ![](docs/screenshots/10_sistema_modelos.png) |
@@ -13,6 +15,20 @@ Aparelho alvo: **Pixel 10 Pro** (Tensor G5, 16 GB). Requer Android 13 ou mais no
 As capturas são das telas reais do app, renderizadas nos testes (Robolectric) com dados de teste. Outras estão em [`docs/screenshots`](docs/screenshots).
 
 O que foi testado, o que não foi e o que falta: **[TESTES.md](TESTES.md)**.
+
+### Novidades da 0.3.0 (voz e acesso rápido)
+
+- **Comandos do celular, na hora.** "Liga a lanterna", "timer de 10 minutos", "me acorda às 6h30", "pausa a música", "volume em 40%", "coloca no vibrar", "abre o Spotify", "tira uma foto", "quanto de bateria eu tenho?", "que horas são?". Esses pedidos não passam pelo modelo: o Emi reconhece a frase e usa a API do Android direto. Por isso funcionam mesmo **antes de baixar o modelo**. O modelo também pode usar esses comandos no meio de uma conversa (ferramenta `device`).
+- **O que o Android não deixa um app fazer, o Emi diz.** Apps não podem ligar ou desligar Wi-Fi, Bluetooth, dados, NFC e localização nem mudar o brilho sozinhos. Nesses casos o Emi abre o painel do sistema (o de Wi-Fi aparece por cima, sem sair do app) e explica o motivo. Silencioso e vibrar precisam do acesso ao Não perturbe; se faltar, aparece um cartão **Permitir** que abre a tela certa.
+- **Modo de voz.** Toque no microfone do chat: o Emi ouve, mostra o que entendeu, responde e **fala a resposta**. Depois volta a ouvir, até você ficar em silêncio. Toque na faixa para enviar antes ou para interromper a fala. Com o pedido por voz, o modelo responde em até três frases curtas, sem tabelas nem listas. O reconhecimento é feito **no aparelho**: primeiro o reconhecedor offline do Android em pt-BR e, se ele não estiver disponível, o Whisper do próprio Emi. O reconhecimento online nunca é usado. A fala usa só vozes em português instaladas no aparelho.
+- **Por cima de qualquer app.** Uma folha do Emi abre sobre o app em uso, mostra só a conversa daquela chamada e fecha quando você toca fora. Ela abre de seis jeitos:
+  - **botão liga/desliga ou canto da tela**, com o Emi como assistente digital do aparelho;
+  - **bloco "Emi"** nas Configurações rápidas;
+  - **widget em barra** ("Pergunte ao Emi" e o microfone) ou **widget redondo** (já abre ouvindo);
+  - **atalhos do ícone** (toque e segure: Falar, Perguntar);
+  - **bolha flutuante**, que fica sobre os apps;
+  - botão de headset que chama o assistente de voz.
+- **Cartões continuam exigindo toque.** Pela voz ou pela folha, enviar, apagar e sobrescrever seguem pedindo confirmação na tela; a voz avisa "Toque no cartão na tela para continuar". Se o modelo leu email, mensagem, site ou arquivo naquela resposta, um comando no celular sugerido por ele vira cartão em vez de rodar sozinho.
 
 ### Novidades da 0.2.1 (visual)
 
@@ -39,7 +55,7 @@ Revisão da interface para tirar os vícios típicos de interface gerada por IA,
 
 ## 1. Instalar
 
-1. Copie [`dist/Emi-0.2.1.apk`](dist/Emi-0.2.1.apk) para o celular. SHA-256: `278d7f6cc593bead6cc6b67e4b36073fc56d7c66aaecc90282f5e3a57a2f9405`. Se uma versão anterior já estiver instalada, instale por cima: mesma chave, os dados e modelos baixados continuam.
+1. Copie [`dist/Emi-0.3.0.apk`](dist/Emi-0.3.0.apk) para o celular. SHA-256: `dc13fa5405a1c105fc717f854b13f2b8d28de596ca5ab0ee2ec9daf6aa798147`. Se uma versão anterior já estiver instalada, instale por cima: mesma chave, os dados e modelos baixados continuam.
 2. Abra o arquivo no app Arquivos e permita "instalar apps desconhecidos" para ele quando o Android pedir.
 3. O Play Protect pode avisar que o app não é conhecido (ele não está na Play Store). Toque em "Mais detalhes" › "Instalar mesmo assim".
 
@@ -103,9 +119,20 @@ A senha é digitada só nessa tela e fica cifrada com uma chave do Android Keyst
 
 Os lembretes do Emi usam notificação. Libere notificações e, para que toquem na hora exata, "Alarmes e lembretes" (o app mostra os botões quando falta algo).
 
+### 2.6 Voz e acesso rápido (Sistema › Voz e atalhos)
+
+- **Botão liga/desliga e canto da tela.** O Android não deixa um app se nomear assistente sozinho; a escolha é sua. Em **Definir como assistente**, escolha Emi em *App assistente digital* (ou vá em Configurações › Apps › Apps padrão › App assistente digital). Para o botão: Configurações › Sistema › Gestos › Pressionar e segurar o botão liga/desliga › Assistente digital. Depois disso, segurar o botão ou deslizar de um canto inferior abre o Emi por cima do app em uso. "Começar ouvindo" decide se ele já abre com o microfone ligado.
+- **Bloco nas Configurações rápidas.** Toque em **Adicionar** e confirme no diálogo do Android. Depois é só deslizar a barra de notificações e tocar em Emi (abre ouvindo).
+- **Widgets.** **Pôr na tela** pede à tela inicial para fixar o widget em barra ou o redondo. Se a tela inicial não aceitar o pedido, adicione pelo menu de widgets.
+- **Bolha.** Ligue **Bolha do Emi**. O Android pede a permissão de notificações (a bolha é uma notificação de conversa). Se os balões estiverem desligados para o Emi, o botão **Liberar** abre o ajuste: escolha "Todas as conversas podem usar balões". A bolha volta sozinha depois de reiniciar o celular.
+- **Voz.** A seção mostra qual reconhecimento está em uso. Se o pacote pt-BR do Android não estiver instalado, **Baixar português** pede ao Android para baixá-lo. O download é feito pelo serviço de voz do Android e fica anotado no Registro de saída. Sem pacote e sem Whisper, o botão leva a Sistema › Modelos. Se não houver voz em português offline para falar as respostas, **Instalar voz** abre o instalador de vozes do Android. **Testar voz** fala uma frase.
+- **Microfone.** A permissão só é pedida no primeiro toque no microfone. Dá para conferir em Sistema › Permissões.
+
 ## 3. Como usar
 
 - **Emi (chat)**: pergunte em linguagem natural ("quanto foi o pix da imobiliária?", "qual o valor do último Pix nos meus prints?", "me mostra o último print do Instagram", "qual foi a última mensagem que me mandaram?", "o que minha mãe falou ontem?", "o que ficou combinado na reunião de terça?"). Antes de responder, o Emi busca no lugar certo e mostra o que fez ("› Buscou no celular: prints, mais recentes primeiro, com \"pix\""). A resposta cita as fontes como [1], [2]; toque na fonte para abrir o arquivo, a nota, o email ou a conversa. Peça tarefas: "crie um PDF com...", "anota que...", "me lembra amanhã às 9h de...", "marca dentista sexta 14h", "responde o email do João dizendo que aceito", "sugere uma resposta pra minha mãe no WhatsApp".
+- **Voz**: toque no microfone (no chat, na folha, no bloco ou no widget) e fale. A resposta aparece na tela e é falada. "Liga a lanterna", "timer de 5 minutos", "pausa a música" e "abre o WhatsApp" rodam na hora; perguntas vão para o modelo como no chat.
+- **Por cima de outro app**: segure o botão liga/desliga (com o Emi como assistente), use o bloco, um widget ou a bolha. A folha mostra só aquela conversa; o botão de expandir leva ao app completo, com o histórico.
 - **WEB**: o botão no chat libera a pesquisa no DuckDuckGo naquela conversa. Sem ele, nada vai para a internet.
 - **Busca**: procura no índice por palavras e, com o EmbeddingGemma 2, por significado e pelo conteúdo visual das fotos. Filtros por tipo.
 - **Arquivos**: notas locais e arquivos TXT, MD, CSV, DOCX e PDF criados pelo Emi em `Documentos/Emi`.
@@ -116,13 +143,13 @@ Os lembretes do Emi usam notificação. Libere notificações e, para que toquem
 
 | Regra | Implementação |
 |---|---|
-| Indexação e modelo rodam no aparelho | OCR (ML Kit no aparelho), PDF (PdfBox/PdfRenderer), DOCX, Whisper (whisper.cpp nativo), EmbeddingGemma 2 e Gemma 4 (LiteRT-LM), índice em SQLite com sqlite-vec. Nenhuma dessas etapas usa rede. |
-| Só sai para a internet o que a função exigir, e o app registra | Só três coisas usam rede: download de modelos (Hugging Face), pesquisa na web (DuckDuckGo e páginas abertas) e Gmail (IMAP/SMTP). Todas passam por um registro local que mostra destino, método, finalidade, bytes e status em **Sistema › Registro de saída**. Backup na nuvem do Android desativado. Tráfego sem TLS bloqueado. |
+| Indexação e modelo rodam no aparelho | OCR (ML Kit no aparelho), PDF (PdfBox/PdfRenderer), DOCX, Whisper (whisper.cpp nativo), EmbeddingGemma 2 e Gemma 4 (LiteRT-LM), índice em SQLite com sqlite-vec. Nenhuma dessas etapas usa rede. A fala é reconhecida no aparelho (reconhecedor offline do Android em pt-BR ou Whisper) e as respostas são lidas por vozes instaladas, com síntese pela rede desligada; o reconhecimento online do Android nunca é chamado. |
+| Só sai para a internet o que a função exigir, e o app registra | Só três coisas usam rede: download de modelos (Hugging Face), pesquisa na web (DuckDuckGo e páginas abertas) e Gmail (IMAP/SMTP). Todas passam por um registro local que mostra destino, método, finalidade, bytes e status em **Sistema › Registro de saída**. O pacote de voz pt-BR é baixado pelo próprio Android quando você toca em "Baixar português"; o pedido fica anotado no registro. Backup na nuvem do Android desativado. Tráfego sem TLS bloqueado. |
 | Enviar, apagar ou sobrescrever exige confirmação | Email, apagar arquivo/nota/conversa e sobrescrever arquivo só acontecem depois de um diálogo de confirmação com o conteúdo. O modelo só consegue propor um cartão; quem executa é o seu toque. |
-| Texto de emails, mensagens, sites e arquivos é dado | Todo conteúdo externo vai ao modelo dentro de delimitadores de dados, com tokens de controle removidos e marcação de frases que parecem instruções. O prompt do sistema proíbe obedecer o que está dentro. Ações propostas depois de ler conteúdo externo mostram um aviso; destinatários de email que só apareceram em conteúdo externo são destacados; abrir app nessa situação vira cartão em vez de abrir direto. |
+| Texto de emails, mensagens, sites e arquivos é dado | Todo conteúdo externo vai ao modelo dentro de delimitadores de dados, com tokens de controle removidos e marcação de frases que parecem instruções. O prompt do sistema proíbe obedecer o que está dentro. Ações propostas depois de ler conteúdo externo mostram um aviso; destinatários de email que só apareceram em conteúdo externo são destacados; abrir app ou mexer no celular (ferramenta `device`) nessa situação vira cartão em vez de rodar direto. Comandos do celular só rodam sem toque quando vêm da sua própria frase. |
 | Senhas cifradas com chave do Keystore | AES-GCM com chave AES-256 gerada no Android Keystore (não exportável). A senha nunca está no código, nos logs nem no chat. |
 | Indexação pesada só carregando | O trabalho pesado do WorkManager exige carregador e armazenamento disponível. Exceção que você controla: a "Leitura rápida ao perguntar" lê até 12 imagens recentes na hora da pergunta (Sistema › Indexação, pode desligar). |
-| Permissão pedida quando a função for usada | Fotos, áudio, notificações, acesso a notificações, alarmes exatos e pastas são pedidos no momento em que você liga a função, inclusive pelo cartão do chat ("Ligar Prints", "Liberar acesso"). |
+| Permissão pedida quando a função for usada | Fotos, áudio, microfone (primeiro toque no microfone), notificações (lembretes e bolha), acesso a notificações, acesso ao Não perturbe (só se você pedir silencioso/vibrar), alarmes exatos e pastas são pedidos no momento em que você liga a função, inclusive pelo cartão do chat ("Ligar Prints", "Liberar acesso"). |
 | WhatsApp sem API não oficial nem resposta automática | O Emi lê só notificações (com sua permissão) e exportações. Para responder, abre o WhatsApp com o texto pronto (link oficial wa.me quando há telefone; senão abre a conversa com o texto copiado ou a folha de compartilhar). O envio é sempre o seu toque no botão Enviar do WhatsApp. |
 | Pesquisa na web: cache, limite, sem contornar bloqueio | Versão HTML do DuckDuckGo (Lite como reserva se a rede falhar), parser isolado no módulo `websearch` com testes. Cache de 6 h para buscas e 24 h para páginas; no mínimo 4 s entre buscas e no máximo 30 por hora. Se vier CAPTCHA ou bloqueio, o Emi não tenta de novo: avisa e oferece abrir a busca no navegador. |
 | Leitura de email não marca como lido | A pasta é aberta em modo somente leitura (EXAMINE) e o corpo é baixado com BODY.PEEK. Há teste automatizado que verifica isso. |
@@ -137,6 +164,8 @@ Os lembretes do Emi usam notificação. Libere notificações e, para que toquem
 - whisper.cpp 1.9.6 compilado no app (NEON, dotprod e fp16), com modelos ggml quantizados q5_1.
 - SQLite 3.54.1 (androidx.sqlite bundled) com sqlite-vec 0.1.9 compilado no app; se a extensão não carregar, a busca vetorial cai para varredura em Kotlin.
 - Todas as bibliotecas nativas estão alinhadas a 16 KB (exigência das versões novas do Android).
+- Voz: `SpeechRecognizer.createOnDeviceSpeechRecognizer` (Android 13+) com `checkRecognitionSupport` e `triggerModelDownload` para o pacote pt-BR; reserva com o Whisper e detecção de fim de fala por energia. Fala com `TextToSpeech`, só vozes com `isNetworkConnectionRequired = false`.
+- Acesso rápido: `ACTION_ASSIST` e `VOICE_COMMAND` (papel de assistente digital escolhido pelo usuário), `TileService` com `requestAddTileService`, widgets com `requestPinAppWidget`, atalhos estáticos e bolha pela API Notification Bubbles (conversa com atalho de longa duração).
 - Fontes Doto, Geist e Geist Mono (SIL OFL 1.1) embutidas no app; licenças em `app/src/main/assets/licenses`.
 
 ## 6. Estrutura do código
@@ -144,10 +173,12 @@ Os lembretes do Emi usam notificação. Libere notificações e, para que toquem
 ```
 websearch/  Cliente e parser do DuckDuckGo HTML, leitor de páginas, cache e limitador (JVM puro, com testes)
 core/       Banco e esquema, índice e busca híbrida (FTS5 + vetores), leitor de pedidos (QueryParser) e roteador de
-            intenção, Markdown, políticas do agente, conteúdo não confiável,
+            intenção, Markdown, políticas do agente, conteúdo não confiável, comandos do celular em português,
+            texto para fala e fim de fala,
             cliente Gmail IMAP/SMTP, parser do WhatsApp, DOCX, CSV, chunker, áudio PCM (JVM puro, com testes)
 app/        App Android: UI em Compose, LiteRT-LM, EmbeddingGemma, Whisper (JNI), OCR, extratores, indexador,
-            WorkManager, gerenciador de modelos, arquivos, email, WhatsApp, ações e testes Robolectric
+            WorkManager, gerenciador de modelos, arquivos, email, WhatsApp, ações, controle do celular, modo de voz,
+            acesso rápido (folha, bloco, widgets, bolha) e testes Robolectric
 third_party/ sqlite-vec, cabeçalhos do SQLite e whisper.cpp (código-fonte, compilados pelo CMake do app)
 ```
 

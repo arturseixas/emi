@@ -13,6 +13,10 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <!-- Modo de voz (pedida no primeiro toque no microfone). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Só se o usuário liberar "Acesso ao Não perturbe" para o Emi mudar silencioso/vibrar. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
     <!-- Trabalho em segundo plano (download de modelos e indexação com o carregador ligado). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -40,6 +44,22 @@
         </intent>
         <intent>
             <action android:name="android.intent.action.SET_ALARM" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SET_TIMER" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.STILL_IMAGE_CAMERA" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.VIDEO_CAMERA" />
+        </intent>
+        <!-- Voz: reconhecimento e leitura em voz alta do próprio Android. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
         <package android:name="com.whatsapp" />
         <package android:name="com.whatsapp.w4b" />
@@ -83,7 +103,81 @@
                 <data android:mimeType="application/zip" />
                 <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- O Emi por cima do app aberto. ASSIST: botão liga/desliga e gesto do canto, quando o Emi é o
+             assistente do aparelho. VOICE_COMMAND: botão de fone Bluetooth. -->
+        <activity
+            android:name=".quick.QuickActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/quick_label"
+            android:launchMode="singleTask"
+            android:taskAffinity="app.emi.quick"
+            android:theme="@style/Theme.Emi.Overlay"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VOICE_COMMAND" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="app.emi.action.VOICE" />
+                <action android:name="app.emi.action.ASK" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- Conteúdo da bolha flutuante. -->
+        <activity
+            android:name=".quick.BubbleActivity"
+            android:allowEmbedded="true"
+            android:documentLaunchMode="always"
+            android:exported="false"
+            android:label="@string/quick_label"
+            android:resizeableActivity="true"
+            android:windowSoftInputMode="adjustResize" />
+
+        <service
+            android:name=".quick.EmiTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_emi"
+            android:label="@string/tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <receiver
+            android:name=".quick.EmiWidget"
+            android:exported="true"
+            android:label="@string/widget_hint">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_emi" />
+        </receiver>
+
+        <receiver
+            android:name=".quick.EmiVoiceWidget"
+            android:exported="true"
+            android:label="@string/widget_mic">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_voice" />
+        </receiver>
 
         <service
             android:name=".whatsapp.WaNotificationListener"

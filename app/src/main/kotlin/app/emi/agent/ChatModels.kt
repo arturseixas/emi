@@ -49,6 +49,8 @@ data class UiExtra(
     val web: List<UiWeb> = emptyList(),
     val error: String? = null,
     val notice: String? = null,
+    /** O pedido abriu outro app (câmera, Spotify, ajustes): a sobreposição pode fechar. */
+    val handoff: Boolean = false,
 )
 
 data class UiMessage(val id: Long, val role: String, val text: String, val extra: UiExtra = UiExtra(), val streaming: Boolean = false, val ts: Long = 0) {

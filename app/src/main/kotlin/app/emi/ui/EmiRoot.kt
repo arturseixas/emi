@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,7 +75,7 @@ class NavState {
 data class SharedPayload(val text: String?, val uri: Uri?, val mime: String?)
 
 @Composable
-fun EmiRoot(shared: SharedPayload?, onSharedHandled: () -> Unit) {
+fun EmiRoot(shared: SharedPayload?, onSharedHandled: () -> Unit, open: String? = null, onOpenHandled: () -> Unit = {}) {
     val g = LocalGraph.current
     val ctx = LocalContext.current
     val nav = remember { NavState() }
@@ -95,6 +96,17 @@ fun EmiRoot(shared: SharedPayload?, onSharedHandled: () -> Unit) {
                 ctx.openContent(Uri.parse(uri), item?.mime)
             }
         }
+    }
+
+    LaunchedEffect(open) {
+        val target = open ?: return@LaunchedEffect
+        when (target) {
+            "emi://chat" -> nav.tab = Tab.CHAT
+            "emi://models" -> { nav.systemSection = "models"; nav.tab = Tab.SYSTEM }
+            "emi://quick" -> { nav.systemSection = "quick"; nav.tab = Tab.SYSTEM }
+            else -> openSource(target)
+        }
+        onOpenHandled()
     }
 
     BackHandler(enabled = nav.tab != Tab.CHAT) { nav.tab = Tab.CHAT }

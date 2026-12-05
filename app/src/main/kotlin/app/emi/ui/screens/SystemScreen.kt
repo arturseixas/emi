@@ -86,13 +86,16 @@ import app.emi.ui.safeStart
 import app.emi.ui.theme.Emi
 import app.emi.ui.theme.EmiType
 import app.emi.ui.toast
+import app.emi.quick.QuickAccess
+import app.emi.voice.VoiceEngines
+import app.emi.voice.VoiceOutput
 import app.emi.whatsapp.WaBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private enum class Sec(val key: String, val label: String) {
-    MODELS("models", "Modelos"), INDEX("index", "Indexação"), MAIL("mail", "Email"), PERMS("perms", "Permissões"),
+    MODELS("models", "Modelos"), QUICK("quick", "Voz e atalhos"), INDEX("index", "Indexação"), MAIL("mail", "Email"), PERMS("perms", "Permissões"),
     WEB("web", "Web"), EGRESS("egress", "Registro de saída"), ABOUT("about", "Sobre"),
 }
 
@@ -114,6 +117,7 @@ fun SystemScreen(nav: NavState) {
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             when (sec) {
                 Sec.MODELS -> modelsSection(st)
+                Sec.QUICK -> item { QuickSection(st) { sec = Sec.MODELS } }
                 Sec.INDEX -> item { IndexSection(st) }
                 Sec.MAIL -> item { MailSection(st) }
                 Sec.PERMS -> item { PermsSection(st) }
@@ -614,9 +618,13 @@ private fun PermsSection(st: AppSettings) {
     var tick by remember { mutableStateOf(0) }
     LifecycleResumeEffect(Unit) { tick++; onPauseOrDispose { } }
     val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
+    val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
     @Suppress("UNUSED_EXPRESSION") tick
     Panel(title = "Permissões e acessos") {
-        PermRow("Notificações", "Lembretes e progresso de downloads", g.actions.canNotify()) { notif.launch(Manifest.permission.POST_NOTIFICATIONS) }
+        PermRow("Notificações", "Lembretes, downloads e bolha", g.actions.canNotify()) { notif.launch(Manifest.permission.POST_NOTIFICATIONS) }
+        PermRow("Microfone", "Modo de voz", granted(ctx, Manifest.permission.RECORD_AUDIO)) {
+            if (granted(ctx, Manifest.permission.RECORD_AUDIO)) ctx.openAppSettings() else mic.launch(Manifest.permission.RECORD_AUDIO)
+        }
         PermRow("Alarmes exatos", "Lembretes na hora certa", g.actions.canExact()) { ctx.safeStart(g.actions.exactAlarmSettings()) }
         PermRow("Fotos e vídeos", "Indexar fotos e prints", g.indexer.hasImagePermission()) { ctx.openAppSettings() }
         PermRow("Músicas e áudio", "Indexar gravações", g.indexer.hasAudioPermission()) { ctx.openAppSettings() }
@@ -639,6 +647,142 @@ private fun PermRow(title: String, subtitle: String, ok: Boolean, onFix: () -> U
             Text(subtitle, style = EmiType.bodySmall, color = c.inkFaint)
         }
         Key(if (ok) "Ajustar" else "Permitir", onFix, kind = if (ok) KeyKind.GHOST else KeyKind.SECONDARY, compact = true)
+    }
+}
+
+// ---------------------------------------------------------------- Voz e atalhos
+
+@Composable
+private fun QuickSection(st: AppSettings, onModels: () -> Unit) {
+    val g = LocalGraph.current
+    val c = Emi.colors
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var tick by remember { mutableStateOf(0) }
+    LifecycleResumeEffect(Unit) { tick++; onPauseOrDispose { } }
+    val isAssistant = remember(tick) { QuickAccess.isAssistant(ctx) }
+    var rec by remember { mutableStateOf<VoiceEngines.Status?>(null) }
+    LaunchedEffect(tick) { rec = runCatching { VoiceEngines.status(ctx, g, fresh = true) }.getOrNull() }
+    LaunchedEffect(Unit) { g.voiceOut.ensure() }
+    val tts by g.voiceOut.status.collectAsState()
+    val bubbleBlock = remember(tick, st.bubble) { QuickAccess.bubbleBlock(ctx) }
+    fun enableBubble() {
+        scope.launch { g.settings.setBubble(true) }
+        QuickAccess.showBubble(ctx)
+        if (QuickAccess.bubbleBlock(ctx) == QuickAccess.BubbleBlock.BUBBLES_OFF) ctx.safeStart(QuickAccess.bubbleSettings(ctx))
+        tick++
+    }
+    val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> tick++; if (ok) enableBubble() }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Panel(title = "Assistente do aparelho", accent = isAssistant) {
+            Text(if (isAssistant) "O Emi é o assistente do aparelho." else "Outro app é o assistente do aparelho.", style = EmiType.body, color = c.ink)
+            Spacer(Modifier.height(4.dp))
+            Text("Como assistente, o Emi abre por cima de qualquer app quando você segura o botão liga/desliga ou desliza do canto inferior da tela.", style = EmiType.bodySmall, color = c.inkDim)
+            if (!isAssistant) {
+                Spacer(Modifier.height(6.dp))
+                Text("Na tela que abrir, escolha Emi em App assistente digital. Para o botão: Configurações › Sistema › Gestos › Pressionar e segurar o botão liga/desliga › Assistente digital.", style = EmiType.bodySmall, color = c.inkFaint)
+            }
+            Spacer(Modifier.height(10.dp))
+            Key(if (isAssistant) "Ajustar" else "Definir como assistente", {
+                QuickAccess.assistantSettings().firstOrNull { it.resolveActivity(ctx.packageManager) != null }?.let { ctx.safeStart(it) } ?: ctx.toast("Abra Configurações › Apps › Apps padrão › App assistente digital.")
+            }, kind = if (isAssistant) KeyKind.GHOST else KeyKind.SECONDARY, compact = true)
+            Spacer(Modifier.height(6.dp))
+            SwitchRow("Começar ouvindo", "Ao chamar pelo botão, pelo canto ou pelo bloco", st.assistListens, { scope.launch { g.settings.setAssistListens(it) } })
+        }
+        Panel(title = "Atalhos") {
+            QuickRow("Bloco nas Configurações rápidas", "Deslize a barra de notificações e toque em Emi", "Adicionar") {
+                QuickAccess.requestTile(ctx) { msg -> ctx.toast(msg) }
+            }
+            QuickRow("Widget em barra", "\"Pergunte ao Emi\" e o microfone", "Pôr na tela") {
+                if (!QuickAccess.pinWidget(ctx, voice = false)) ctx.toast("Sua tela inicial não aceita o pedido. Adicione pelo menu de widgets.")
+            }
+            QuickRow("Widget redondo", "Um toque e o Emi já está ouvindo", "Pôr na tela") {
+                if (!QuickAccess.pinWidget(ctx, voice = true)) ctx.toast("Sua tela inicial não aceita o pedido. Adicione pelo menu de widgets.")
+            }
+            Spacer(Modifier.height(6.dp))
+            Text("Toque e segure o ícone do Emi para Falar ou Perguntar.", style = EmiType.bodySmall, color = c.inkFaint)
+        }
+        Panel(title = "Bolha flutuante") {
+            SwitchRow("Bolha do Emi", "Fica por cima dos apps. Toque para perguntar ou falar.", st.bubble, { on ->
+                if (!on) { scope.launch { g.settings.setBubble(false) }; QuickAccess.hideBubble(ctx); tick++ }
+                else if (!g.actions.canNotify()) notif.launch(Manifest.permission.POST_NOTIFICATIONS)
+                else enableBubble()
+            })
+            if (st.bubble && bubbleBlock != QuickAccess.BubbleBlock.NONE) {
+                Spacer(Modifier.height(8.dp))
+                Banner(
+                    if (bubbleBlock == QuickAccess.BubbleBlock.NOTIFICATIONS) "A bolha usa uma notificação, e as notificações do Emi estão bloqueadas."
+                    else "O Android está bloqueando balões do Emi. Escolha \"Todas as conversas podem usar balões\".",
+                    glyph = Glyph.BUBBLE, color = c.inkDim,
+                ) {
+                    Key("Liberar", {
+                        ctx.safeStart(if (bubbleBlock == QuickAccess.BubbleBlock.NOTIFICATIONS) android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName) else QuickAccess.bubbleSettings(ctx))
+                    }, kind = KeyKind.SECONDARY, compact = true)
+                }
+            }
+        }
+        Panel(title = "Voz") {
+            StatusLine("Reconhecimento", rec?.label ?: "verificando…", rec?.kind == VoiceEngines.Kind.ANDROID || rec?.kind == VoiceEngines.Kind.WHISPER)
+            when (rec?.kind) {
+                VoiceEngines.Kind.ANDROID_NEEDS_DOWNLOAD -> Key("Baixar português", {
+                    scope.launch {
+                        runCatching { VoiceEngines.downloadLanguage(ctx, g) }
+                            .onSuccess { ctx.toast("Pedido enviado ao Android. O download roda em segundo plano.") }
+                            .onFailure { ctx.toast("O Android recusou: ${it.message}") }
+                        tick++
+                    }
+                }, kind = KeyKind.SECONDARY, compact = true, glyph = Glyph.DOWNLOAD)
+                VoiceEngines.Kind.NONE -> Key("Baixar o Whisper em Modelos", onModels, kind = KeyKind.SECONDARY, compact = true)
+                else -> Unit
+            }
+            Spacer(Modifier.height(8.dp))
+            StatusLine(
+                "Voz das respostas",
+                when (tts) {
+                    VoiceOutput.Status.READY -> "Português, no aparelho"
+                    VoiceOutput.Status.NO_VOICE -> "Nenhuma voz em português offline"
+                    VoiceOutput.Status.FAILED -> "Leitura em voz alta indisponível"
+                    VoiceOutput.Status.STARTING -> "verificando…"
+                },
+                tts == VoiceOutput.Status.READY,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (tts == VoiceOutput.Status.NO_VOICE) Key("Instalar voz", { ctx.safeStart(android.content.Intent(android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)) }, kind = KeyKind.SECONDARY, compact = true)
+                if (tts == VoiceOutput.Status.READY) Key("Testar voz", { g.voiceOut.speak("Oi! Pode falar comigo quando quiser.") }, kind = KeyKind.GHOST, compact = true, glyph = Glyph.PLAY)
+            }
+            Spacer(Modifier.height(6.dp))
+            SwitchRow("Falar as respostas", null, st.voiceSpeak, { scope.launch { g.settings.setVoiceSpeak(it) } })
+            SwitchRow("Continuar ouvindo", "Depois de responder, ouve de novo até você ficar em silêncio", st.voiceContinuous, { scope.launch { g.settings.setVoiceContinuous(it) } })
+            Spacer(Modifier.height(6.dp))
+            Text("A fala é reconhecida no aparelho. O Emi não usa reconhecimento online.", style = EmiType.bodySmall, color = c.inkFaint)
+        }
+    }
+}
+
+@Composable
+private fun QuickRow(title: String, subtitle: String, button: String, onClick: () -> Unit) {
+    val c = Emi.colors
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = EmiType.body, color = c.ink)
+            Text(subtitle, style = EmiType.bodySmall, color = c.inkFaint)
+        }
+        Spacer(Modifier.width(10.dp))
+        Key(button, onClick, kind = KeyKind.SECONDARY, compact = true)
+    }
+}
+
+@Composable
+private fun StatusLine(title: String, value: String, ok: Boolean) {
+    val c = Emi.colors
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Led(ok, color = c.ink)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = EmiType.body, color = c.ink)
+            Text(value, style = EmiType.bodySmall, color = c.inkDim)
+        }
     }
 }
 

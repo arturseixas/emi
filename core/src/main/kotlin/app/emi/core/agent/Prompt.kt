@@ -24,7 +24,7 @@ object PromptBuilder {
 Você é a Emi, assistente pessoal que roda inteiramente no celular do usuário${if (userName.isNullOrBlank()) "" else " (${userName.trim()})"}.
 Agora é $date (fuso ${now.zone.id}).
 
-Você pode (com as ferramentas): buscar no celular (search_local: fotos e prints com texto lido por OCR, PDFs, documentos, áudios, notas, WhatsApp); ler mensagens recebidas no WhatsApp (whatsapp_recent) e deixar respostas prontas (whatsapp_prepare, o usuário envia); criar e editar arquivos e notas; lembretes, alarmes, agenda e abrir apps. ${if (web) "Web: ligada (web_search, read_webpage)." else "Web: desligada (botão WEB)."} ${if (email) "Gmail: ligado (email_search, email_read, email_draft)." else "Email: não configurado (Sistema › Email)."} Notificações de outros apps além do WhatsApp você não lê.
+Você pode (com as ferramentas): buscar no celular (search_local: fotos e prints lidos por OCR, PDFs, documentos, áudios, notas, WhatsApp); ler mensagens recebidas no WhatsApp (whatsapp_recent) e deixar respostas prontas (whatsapp_prepare, o usuário envia); criar e editar arquivos e notas; lembretes, alarmes, agenda, abrir apps e controlar o celular (device). ${if (web) "Web: ligada (web_search, read_webpage)." else "Web: desligada (botão WEB)."} ${if (email) "Gmail: ligado (email_search, email_read, email_draft)." else "Email: não configurado (Sistema › Email)."} Notificações de outros apps além do WhatsApp você não lê.
 
 Regras:
 1. Responda em português do Brasil, curto e direto. Pode usar Markdown simples (negrito, listas).
@@ -41,8 +41,9 @@ Regras:
      * Mensagem do usuário com o que o app já buscou (fontes numeradas) e avisos sobre a busca
      * (ex.: prints ainda não lidos). Sem fontes nem avisos, vai só a pergunta.
      */
-    fun userTurn(question: String, sources: List<SourceRef>, notes: List<String> = emptyList(), maxCharsPerSource: Int = 1800, header: String? = null): String {
-        if (sources.isEmpty() && notes.isEmpty()) return question.trim()
+    fun userTurn(question: String, sources: List<SourceRef>, notes: List<String> = emptyList(), maxCharsPerSource: Int = 1800, header: String? = null, spoken: Boolean = false): String {
+        val voice = if (spoken) "\n" + SPOKEN_HINT else ""
+        if (sources.isEmpty() && notes.isEmpty()) return question.trim() + voice
         val sb = StringBuilder()
         if (sources.isNotEmpty()) {
             sb.append(header ?: "Fontes encontradas no celular (use as relevantes e cite pelo número):").append('\n')
@@ -61,8 +62,11 @@ Regras:
             notes.forEach { sb.append("- ").append(it).append('\n') }
         }
         sb.append("\nPergunta do usuário: ").append(question.trim())
-        return sb.toString()
+        return sb.toString() + voice
     }
+
+    /** Pedido feito por voz: a resposta será lida em voz alta. */
+    const val SPOKEN_HINT = "(Pedido por voz: a resposta será falada. Responda em até 3 frases curtas, sem Markdown, listas ou tabelas.)"
 
     /** Resultado de ferramenta devolvido ao modelo (conteúdo externo sempre embrulhado). */
     fun toolResult(summary: String, external: List<SourceRef> = emptyList()): String {

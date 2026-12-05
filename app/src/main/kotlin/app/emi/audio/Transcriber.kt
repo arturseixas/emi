@@ -73,6 +73,20 @@ class Transcriber(private val context: Context, private val models: ModelManager
             }
         }
 
+    /** Fala curta já gravada (16 kHz, mono): usado pelo modo de voz quando não há reconhecimento do Android. */
+    suspend fun transcribePcm(samples: FloatArray): String = mutex.withLock {
+        withContext(Dispatchers.IO) {
+            if (samples.isEmpty()) return@withContext ""
+            val h = ensure()
+            val lang = settings.current().transcribeLanguage.ifBlank { "pt" }
+            val threads = java.lang.Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
+            val out = WhisperNative.nativeTranscribe(h, samples, lang, threads)
+            out.drop(1).mapNotNull { line -> line.split('\t', limit = 3).getOrNull(2)?.trim() }
+                .filter { it.isNotEmpty() && !(it.startsWith("[") && it.endsWith("]")) && !(it.startsWith("(") && it.endsWith(")")) }
+                .joinToString(" ").trim()
+        }
+    }
+
     fun cancel() { if (handle != 0L) WhisperNative.nativeCancel(handle) }
 
     fun release() {

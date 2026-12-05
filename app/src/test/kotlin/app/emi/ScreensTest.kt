@@ -2,6 +2,23 @@ package app.emi
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import app.emi.quick.QuickActivity
+import app.emi.ui.components.VoiceStrip
+import app.emi.ui.screens.QuickScreen
+import app.emi.ui.theme.Emi
+import app.emi.voice.Heard
+import app.emi.voice.VoiceController
+import app.emi.voice.VoiceInput
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -51,7 +68,7 @@ class ScreensTest {
 
     private fun show(dark: Boolean = true) {
         compose.setContent {
-            CompositionLocalProvider(LocalGraph provides g) { EmiTheme(dark = dark) { EmiRoot(null) {} } }
+            CompositionLocalProvider(LocalGraph provides g) { EmiTheme(dark = dark) { EmiRoot(null, onSharedHandled = {}) } }
         }
         compose.waitForIdle()
     }
@@ -211,5 +228,63 @@ class ScreensTest {
         g.egress.onEgress("html.duckduckgo.com", "POST", "Busca na web: previsão do tempo", 120, 18_000, 200, "")
         show(); tab("SISTEMA"); chip("Registro de saída"); waitText("html.duckduckgo.com")
         compose.onRoot().captureRoboImage(out("13_sistema_registro"))
+    }
+
+    // ---------------- Voz e acesso rápido ----------------
+
+    @Test fun sistemaVozAtalhos() {
+        show(); tab("SISTEMA"); chip("Voz e atalhos"); waitText("Começar ouvindo")
+        compose.onRoot().captureRoboImage(out("18_sistema_voz_atalhos"))
+    }
+
+    /** A folha por cima de outro app (aqui, um fundo neutro no lugar do app aberto). */
+    private fun showQuick(dark: Boolean = true) {
+        compose.setContent {
+            CompositionLocalProvider(LocalGraph provides g) {
+                EmiTheme(dark = dark) {
+                    Box(Modifier.fillMaxSize().background(Color(0xFF3A4048))) {
+                        QuickScreen(bubble = false, mode = QuickActivity.MODE_TEXT, request = 0, onClose = {}, onOpenApp = {})
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    @Test fun rapidoVazio() { showQuick(); compose.onRoot().captureRoboImage(out("19_rapido_vazio")) }
+
+    @Test fun rapidoComando() {
+        showQuick()
+        compose.onNodeWithText("Timer de 10 minutos").performClick()
+        waitText("Timer de 10 minutos começou.")
+        compose.onRoot().captureRoboImage(out("20_rapido_comando"))
+    }
+
+    @Test fun rapidoClaro() { showQuick(dark = false); compose.onRoot().captureRoboImage(out("21_claro_rapido")) }
+
+    @Test fun vozOuvindo() {
+        val mic = object : VoiceInput {
+            var cb: ((Heard) -> Unit)? = null
+            override val name = "teste"
+            override fun start(onEvent: (Heard) -> Unit) { cb = onEvent }
+            override fun finish() = Unit
+            override fun cancel() = Unit
+        }
+        val vc = VoiceController(compose.activity.applicationContext, g, CoroutineScope(SupervisorJob()), { false }, inputOverride = mic)
+        compose.setContent {
+            CompositionLocalProvider(LocalGraph provides g) {
+                EmiTheme(dark = true) {
+                    Box(Modifier.fillMaxSize().background(Emi.colors.bg).padding(16.dp), contentAlignment = Alignment.BottomCenter) {
+                        VoiceStrip(vc, orb = 52.dp)
+                    }
+                }
+            }
+        }
+        compose.runOnUiThread { vc.start() }
+        compose.waitUntil(5_000) { vc.state.value.phase == VoiceController.Phase.LISTENING }
+        compose.runOnUiThread { mic.cb?.invoke(Heard.Level(0.7f)); mic.cb?.invoke(Heard.Partial("quanto de bateria eu tenho")) }
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage(out("22_voz_ouvindo"))
+        compose.runOnUiThread { vc.cancel() }
     }
 }

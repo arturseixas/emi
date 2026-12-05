@@ -4,4 +4,15 @@
     <string name="wa_listener_label">Emi · leitura de notificações do WhatsApp</string>
     <string name="channel_work">Trabalho do Emi</string>
     <string name="channel_reminders">Lembretes</string>
+    <string name="channel_bubble">Bolha do Emi</string>
+    <string name="quick_label">Emi</string>
+    <string name="tile_label">Emi</string>
+    <string name="widget_hint">Pergunte ao Emi</string>
+    <string name="widget_mic">Falar com o Emi</string>
+    <string name="widget_desc">Pergunte ou fale com o Emi de qualquer tela inicial</string>
+    <string name="widget_voice_desc">Toque e fale com o Emi</string>
+    <string name="sc_voice_short">Falar</string>
+    <string name="sc_voice_long">Falar com o Emi</string>
+    <string name="sc_ask_short">Perguntar</string>
+    <string name="sc_ask_long">Perguntar ao Emi</string>
 </resources>

@@ -20,9 +20,11 @@ import kotlinx.serialization.json.put
  * - [READ]: só lê dados locais ou busca na web (quando a web está ligada). Executa direto.
  * - [CREATE]: cria algo novo sem destruir nada (arquivo novo, nota, rascunho). Executa e mostra o resultado.
  * - [OPEN]: abre outro app já preenchido (agenda, relógio, WhatsApp). Só com toque do usuário no cartão.
+ * - [DEVICE]: muda um ajuste do próprio celular (lanterna, volume, música, timer). Executa direto quando
+ *   o pedido veio do usuário; depois de ler conteúdo externo no mesmo turno, vira cartão.
  * - [CONFIRM]: envia, apaga ou sobrescreve. Só com confirmação explícita.
  */
-enum class Risk { READ, CREATE, OPEN, CONFIRM }
+enum class Risk { READ, CREATE, OPEN, DEVICE, CONFIRM }
 
 data class Param(val name: String, val type: String, val description: String, val required: Boolean = true, val enum: List<String>? = null)
 
@@ -72,7 +74,7 @@ object ToolCatalog {
         listOf(Param("query", "string", "Termos.")), Risk.READ, needsNetwork = true, group = ToolSpec.Group.WEB,
     )
     val READ_WEBPAGE = ToolSpec(
-        "read_webpage", "Abre um link dos resultados e lê o texto.",
+        "read_webpage", "Lê o texto de um link dos resultados.",
         listOf(Param("url", "string", "URL.")), Risk.READ, needsNetwork = true, group = ToolSpec.Group.WEB,
     )
     val CREATE_FILE = ToolSpec(
@@ -113,11 +115,11 @@ object ToolCatalog {
         Risk.READ, needsNetwork = true, group = ToolSpec.Group.EMAIL,
     )
     val EMAIL_READ = ToolSpec(
-        "email_read", "Lê um email pelo email_id (não marca como lido).",
+        "email_read", "Lê um email (não marca como lido).",
         listOf(Param("email_id", "integer", "ID.")), Risk.READ, needsNetwork = true, group = ToolSpec.Group.EMAIL,
     )
     val EMAIL_DRAFT = ToolSpec(
-        "email_draft", "Rascunho de email. Só é enviado se o usuário tocar em Enviar e confirmar.",
+        "email_draft", "Rascunho de email (o usuário confirma o envio).",
         listOf(
             Param("to", "string", "Destinatários, separados por vírgula."),
             Param("subject", "string", "Assunto."),
@@ -127,7 +129,7 @@ object ToolCatalog {
         Risk.CONFIRM, needsNetwork = true, group = ToolSpec.Group.EMAIL,
     )
     val WHATSAPP_RECENT = ToolSpec(
-        "whatsapp_recent", "Lê mensagens recebidas no WhatsApp (notificações e conversas importadas).",
+        "whatsapp_recent", "Lê mensagens recebidas no WhatsApp.",
         listOf(
             Param("chat", "string", "Contato ou grupo; vazio = todas as recentes.", required = false),
             Param("limit", "integer", "Quantidade.", required = false),
@@ -135,7 +137,7 @@ object ToolCatalog {
         Risk.READ, group = ToolSpec.Group.WHATSAPP,
     )
     val WHATSAPP_PREPARE = ToolSpec(
-        "whatsapp_prepare", "Deixa uma mensagem pronta para o usuário enviar no WhatsApp.",
+        "whatsapp_prepare", "Mensagem pronta para o usuário enviar no WhatsApp.",
         listOf(
             Param("text", "string", "Texto."),
             Param("chat", "string", "Contato ou grupo.", required = false),
@@ -166,7 +168,7 @@ object ToolCatalog {
         Risk.OPEN, group = ToolSpec.Group.ACTIONS,
     )
     val SET_REMINDER = ToolSpec(
-        "set_reminder", "Lembrete do Emi (notificação na hora).",
+        "set_reminder", "Lembrete (notificação na hora).",
         listOf(Param("text", "string", "Do que lembrar."), Param("at", "string", "Quando, AAAA-MM-DDTHH:MM.")),
         Risk.OPEN, group = ToolSpec.Group.ACTIONS,
     )
@@ -174,10 +176,15 @@ object ToolCatalog {
         "open_app", "Abre um app instalado.",
         listOf(Param("name", "string", "Nome do app.")), Risk.READ, group = ToolSpec.Group.ACTIONS,
     )
+    val DEVICE = ToolSpec(
+        "device", "Lanterna, timer, alarme, música, volume, silencioso, câmera, Wi-Fi, Bluetooth, brilho.",
+        listOf(Param("command", "string", "Ex.: \"liga a lanterna\".")),
+        Risk.DEVICE, group = ToolSpec.Group.ACTIONS,
+    )
 
     val ALL = listOf(
         SEARCH_LOCAL, WEB_SEARCH, READ_WEBPAGE, LIST_FILES, READ_FILE, CREATE_FILE, EDIT_FILE, DELETE_FILE, CREATE_NOTE,
-        EMAIL_SEARCH, EMAIL_READ, EMAIL_DRAFT, WHATSAPP_RECENT, WHATSAPP_PREPARE, CREATE_EVENT, SET_ALARM, SET_REMINDER, OPEN_APP,
+        EMAIL_SEARCH, EMAIL_READ, EMAIL_DRAFT, WHATSAPP_RECENT, WHATSAPP_PREPARE, CREATE_EVENT, SET_ALARM, SET_REMINDER, OPEN_APP, DEVICE,
     )
 
     fun byName(name: String): ToolSpec? = ALL.firstOrNull { it.name == name }

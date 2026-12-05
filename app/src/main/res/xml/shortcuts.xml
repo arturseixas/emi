@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_sc_voice"
+        android:shortcutId="voice"
+        android:shortcutLongLabel="@string/sc_voice_long"
+        android:shortcutShortLabel="@string/sc_voice_short">
+        <intent
+            android:action="app.emi.action.VOICE"
+            android:targetClass="app.emi.quick.QuickActivity"
+            android:targetPackage="app.emi" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_sc_ask"
+        android:shortcutId="ask"
+        android:shortcutLongLabel="@string/sc_ask_long"
+        android:shortcutShortLabel="@string/sc_ask_short">
+        <intent
+            android:action="app.emi.action.ASK"
+            android:targetClass="app.emi.quick.QuickActivity"
+            android:targetPackage="app.emi" />
+    </shortcut>
+</shortcuts>

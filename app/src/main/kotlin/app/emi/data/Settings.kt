@@ -40,6 +40,14 @@ data class AppSettings(
     val searchRegion: String = "br-pt",
     /** Ao perguntar, ler na hora (OCR) até 12 imagens recentes ainda não lidas, mesmo fora do carregador. */
     val quickRead: Boolean = true,
+    /** Modo de voz: falar as respostas. */
+    val voiceSpeak: Boolean = true,
+    /** Modo de voz: voltar a ouvir depois de responder (conversa contínua). */
+    val voiceContinuous: Boolean = true,
+    /** Ao chamar pelo botão liga/desliga, bloco ou atalho de voz: já começar ouvindo. */
+    val assistListens: Boolean = true,
+    /** Bolha flutuante do Emi por cima dos apps. */
+    val bubble: Boolean = false,
 )
 
 class Settings(private val context: Context) {
@@ -57,6 +65,10 @@ class Settings(private val context: Context) {
         val lang = stringPreferencesKey("transcribe_lang")
         val region = stringPreferencesKey("search_region")
         val quickRead = booleanPreferencesKey("quick_read")
+        val voiceSpeak = booleanPreferencesKey("voice_speak")
+        val voiceContinuous = booleanPreferencesKey("voice_continuous")
+        val assistListens = booleanPreferencesKey("assist_listens")
+        val bubble = booleanPreferencesKey("bubble")
     }
 
     val flow: Flow<AppSettings> = context.dataStore.data.map { it.toSettings() }
@@ -80,6 +92,10 @@ class Settings(private val context: Context) {
         transcribeLanguage = this[K.lang] ?: "pt",
         searchRegion = this[K.region] ?: "br-pt",
         quickRead = this[K.quickRead] ?: true,
+        voiceSpeak = this[K.voiceSpeak] ?: true,
+        voiceContinuous = this[K.voiceContinuous] ?: true,
+        assistListens = this[K.assistListens] ?: true,
+        bubble = this[K.bubble] ?: false,
     )
 
     suspend fun setLlm(id: String) = context.dataStore.edit { it[K.llm] = id }
@@ -98,4 +114,8 @@ class Settings(private val context: Context) {
     suspend fun setUserName(v: String) = context.dataStore.edit { it[K.name] = v.trim() }
     suspend fun setTranscribeLanguage(v: String) = context.dataStore.edit { it[K.lang] = v }
     suspend fun setQuickRead(v: Boolean) = context.dataStore.edit { it[K.quickRead] = v }
+    suspend fun setVoiceSpeak(v: Boolean) = context.dataStore.edit { it[K.voiceSpeak] = v }
+    suspend fun setVoiceContinuous(v: Boolean) = context.dataStore.edit { it[K.voiceContinuous] = v }
+    suspend fun setAssistListens(v: Boolean) = context.dataStore.edit { it[K.assistListens] = v }
+    suspend fun setBubble(v: Boolean) = context.dataStore.edit { it[K.bubble] = v }
 }

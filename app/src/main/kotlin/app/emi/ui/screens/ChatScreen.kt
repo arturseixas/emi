@@ -74,6 +74,11 @@ import app.emi.ui.components.PixelIcon
 import app.emi.ui.components.RoundKey
 import app.emi.ui.components.Tag
 import app.emi.ui.components.Toggle
+import app.emi.ui.components.VoiceProblem
+import app.emi.ui.components.VoiceStrip
+import app.emi.ui.components.mood
+import app.emi.ui.components.rememberMicStart
+import app.emi.ui.components.rememberVoice
 import app.emi.ui.openContent
 import app.emi.ui.openUrl
 import app.emi.ui.theme.Emi
@@ -92,6 +97,9 @@ fun ChatScreen(nav: NavState, openSource: (String) -> Unit) {
     val webOn = web ?: settings?.webDefault ?: false
     val list = rememberLazyListState()
     var hasModel by remember { mutableStateOf(true) }
+    val voice = rememberVoice { webOn }
+    val micStart = rememberMicStart(voice)
+    val vstate by voice.state.collectAsState()
 
     LaunchedEffect(nav.chatDraft) { nav.chatDraft?.let { input = it; nav.chatDraft = null } }
     val modelStates by g.models.states.collectAsState()
@@ -100,6 +108,7 @@ fun ChatScreen(nav: NavState, openSource: (String) -> Unit) {
     LaunchedEffect(messages.size, messages.lastOrNull()?.text?.length) { if (messages.isNotEmpty()) list.animateScrollToItem(messages.size - 1) }
 
     val mood = when {
+        vstate.active -> vstate.phase.mood()
         busy -> Mood.THINK
         llmState is LlmService.State.Error -> Mood.ALERT
         !hasModel -> Mood.SLEEP
@@ -116,7 +125,7 @@ fun ChatScreen(nav: NavState, openSource: (String) -> Unit) {
 
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            DotOrb(mood, size = 40.dp)
+            DotOrb(mood, size = 40.dp, level = vstate.level)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text("EMI", style = EmiType.title, color = Emi.colors.ink)
@@ -136,9 +145,12 @@ fun ChatScreen(nav: NavState, openSource: (String) -> Unit) {
             }
         }
 
-        InputBar(
+        VoiceProblem(voice, onModels = { nav.systemSection = "models"; nav.tab = Tab.SYSTEM }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+        if (vstate.active) {
+            VoiceStrip(voice, Modifier.background(Emi.colors.bg).padding(horizontal = 12.dp, vertical = 8.dp))
+        } else InputBar(
             value = input, onChange = { input = it }, busy = busy, web = webOn, onWeb = { web = it },
-            onSend = { agent.send(input, webOn); input = "" }, onStop = { agent.stop() },
+            onSend = { agent.send(input, webOn); input = "" }, onStop = { agent.stop() }, onMic = micStart,
         )
     }
 }
@@ -156,14 +168,19 @@ private fun ChatEmpty(hasModel: Boolean, onSuggestion: (String) -> Unit, onModel
             Label("Gemma 4 E4B · 3,7 GB · baixado pelo app")
         }
         Spacer(Modifier.height(20.dp))
-        if (!hasModel) Key("Baixar modelos", onModels, kind = KeyKind.PRIMARY, glyph = Glyph.DOWNLOAD)
-        else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(
+        if (!hasModel) {
+            Key("Baixar modelos", onModels, kind = KeyKind.PRIMARY, glyph = Glyph.DOWNLOAD)
+            Spacer(Modifier.height(28.dp))
+            Label("Já funciona sem o modelo")
+            Spacer(Modifier.height(8.dp))
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            (if (hasModel) listOf(
                 "Qual o valor do último Pix que aparece nos meus prints?",
-                "Crie uma lista de compras em PDF",
                 "O que a Ana me mandou no WhatsApp hoje?",
                 "Me lembre amanhã às 9h de pagar a conta de luz",
-            ).forEach { s ->
+                "Liga a lanterna",
+            ) else listOf("Liga a lanterna", "Timer de 10 minutos", "Quanto de bateria eu tenho?", "Abre a câmera")).forEach { s ->
                 Text(
                     s, style = EmiType.bodySmall, color = c.ink,
                     modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(c.surface).clickable { onSuggestion(s) }.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -174,7 +191,7 @@ private fun ChatEmpty(hasModel: Boolean, onSuggestion: (String) -> Unit, onModel
 }
 
 @Composable
-private fun UserBubble(text: String) {
+internal fun UserBubble(text: String) {
     val c = Emi.colors
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
         SelectionContainer {
@@ -187,7 +204,7 @@ private fun UserBubble(text: String) {
 }
 
 @Composable
-private fun AssistantBlock(m: UiMessage, agent: Agent, openSource: (String) -> Unit, onModels: () -> Unit) {
+internal fun AssistantBlock(m: UiMessage, agent: Agent, openSource: (String) -> Unit, onModels: () -> Unit) {
     val c = Emi.colors
     val ctx = LocalContext.current
     Column(Modifier.fillMaxWidth()) {
@@ -287,7 +304,7 @@ fun ActionCard(a: UiAction, onRun: () -> Unit, onCancel: () -> Unit, onOpenFile:
     val glyph = when (a.tool) {
         "email_send" -> Glyph.MAIL; "whatsapp_open" -> Glyph.BUBBLE; "create_event" -> Glyph.CALENDAR; "set_alarm" -> Glyph.ALARM
         "set_reminder" -> Glyph.BELL; "delete_file" -> Glyph.TRASH; "edit_file" -> Glyph.EDIT; "open_note" -> Glyph.NOTE; "open_app" -> Glyph.APPS
-        "enable_source" -> Glyph.SEARCH; "whatsapp_access" -> Glyph.BUBBLE
+        "enable_source" -> Glyph.SEARCH; "whatsapp_access" -> Glyph.BUBBLE; "open_settings" -> Glyph.SYSTEM; "device" -> Glyph.PLAY
         else -> Glyph.FILES
     }
     Column(
@@ -334,7 +351,7 @@ fun ActionCard(a: UiAction, onRun: () -> Unit, onCancel: () -> Unit, onOpenFile:
 }
 
 @Composable
-private fun InputBar(value: String, onChange: (String) -> Unit, busy: Boolean, web: Boolean, onWeb: (Boolean) -> Unit, onSend: () -> Unit, onStop: () -> Unit) {
+private fun InputBar(value: String, onChange: (String) -> Unit, busy: Boolean, web: Boolean, onWeb: (Boolean) -> Unit, onSend: () -> Unit, onStop: () -> Unit, onMic: () -> Unit) {
     val c = Emi.colors
     Column(Modifier.fillMaxWidth().background(c.bg).padding(horizontal = 12.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
@@ -346,8 +363,11 @@ private fun InputBar(value: String, onChange: (String) -> Unit, busy: Boolean, w
                 BasicTextField(value, onChange, textStyle = EmiType.body.copy(color = c.ink), cursorBrush = SolidColor(c.accent), maxLines = 6, modifier = Modifier.fillMaxWidth())
             }
             Spacer(Modifier.width(8.dp))
-            if (busy) RoundKey(Glyph.STOP, "Parar", onStop, kind = KeyKind.SECONDARY, size = 48.dp)
-            else RoundKey(Glyph.SEND, "Enviar", onSend, kind = if (value.isNotBlank()) KeyKind.PRIMARY else KeyKind.GHOST, enabled = value.isNotBlank(), size = 48.dp)
+            when {
+                busy -> RoundKey(Glyph.STOP, "Parar", onStop, kind = KeyKind.SECONDARY, size = 48.dp)
+                value.isBlank() -> RoundKey(Glyph.MIC, "Falar", onMic, kind = KeyKind.SECONDARY, size = 48.dp)
+                else -> RoundKey(Glyph.SEND, "Enviar", onSend, kind = KeyKind.PRIMARY, size = 48.dp)
+            }
         }
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {

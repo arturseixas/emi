@@ -9,6 +9,8 @@ import app.emi.core.agent.PromptBuilder
 import app.emi.core.agent.TaintTracker
 import app.emi.core.agent.ToolCall
 import app.emi.core.agent.ToolCatalog
+import app.emi.core.device.DeviceCommands
+import app.emi.device.DeviceControl
 import app.emi.core.mail.OutgoingMail
 import app.emi.core.time.DateParsing
 import app.emi.files.EmiFile
@@ -83,22 +85,39 @@ class Agent(private val context: Context, private val g: AppGraph) {
         if (i >= 0) list.toMutableList().also { it[i] = m } else list + m
     }
 
-    fun send(text: String, web: Boolean) {
+    /** spoken: pedido feito por voz (a resposta será falada: o modelo responde curto e sem Markdown). */
+    fun send(text: String, web: Boolean, spoken: Boolean = false) {
         if (text.isBlank() || _busy.value) return
         _busy.value = true
         job = g.scope.launch {
             try {
-                runTurn(text.trim(), web)
+                runTurn(text.trim(), web, spoken)
             } finally {
                 _busy.value = false
             }
         }
     }
 
-    private suspend fun runTurn(text: String, web: Boolean) {
+    private suspend fun runTurn(text: String, web: Boolean, spoken: Boolean) {
         upsertUi(save(UiMessage(0, UiMessage.USER, text, ts = System.currentTimeMillis())))
         var reply = save(UiMessage(0, UiMessage.ASSISTANT, "", UiExtra(), streaming = true, ts = System.currentTimeMillis()))
         upsertUi(reply)
+
+        // 0) Comandos do aparelho ("liga a lanterna", "timer de 5 minutos"): na hora, sem o modelo.
+        DeviceCommands.parse(text)?.let { cmd ->
+            val r = try {
+                g.device.run(cmd)
+            } catch (t: Throwable) {
+                Log.w(TAG, "comando do aparelho falhou", t)
+                DeviceControl.Result("Não deu: ${t.message ?: t.javaClass.simpleName}", ok = false)
+            }
+            if (r != null) {
+                val actions = listOfNotNull(r.fix?.let { ToolExecutor.fixAction(it) })
+                reply = reply.copy(text = r.text, extra = UiExtra(actions = actions, trace = listOf("Comando no celular"), handoff = r.leftApp), streaming = false)
+                upsertUi(save(reply))
+                return
+            }
+        }
         val taint = TaintTracker().apply { onUser(text) }
         val budget = g.llm.budget()
         val ctx = TurnCtx(web, taint, nextN = nextSourceN, maxCharsPerSource = budget.charsPerSource, maxSources = budget.sources, question = text)
@@ -157,7 +176,7 @@ class Agent(private val context: Context, private val g: AppGraph) {
         g.llm.generation.withLock { while (true) {
             try {
                 val userTurn = PromptBuilder.userTurn(text, found?.refs.orEmpty(), found?.notes.orEmpty(),
-                    maxCharsPerSource = if (attempt == 0) budget.charsPerSource else budget.charsPerSource / 2, header = header)
+                    maxCharsPerSource = if (attempt == 0) budget.charsPerSource else budget.charsPerSource / 2, header = header, spoken = spoken)
                 val conversation = ensureConversation(web, emailOk, budget, userTurn.length, fresh = attempt > 0)
                 var flow = g.llm.stream(conversation, userTurn)
                 visible = StringBuilder()
@@ -218,7 +237,7 @@ class Agent(private val context: Context, private val g: AppGraph) {
         upsertUi(save(reply))
     }
 
-    private fun extraOf(ctx: TurnCtx) = UiExtra(ctx.sources.toList(), ctx.actions.toList(), ctx.trace.toList(), ctx.webs.toList())
+    private fun extraOf(ctx: TurnCtx) = UiExtra(ctx.sources.toList(), ctx.actions.toList(), ctx.trace.toList(), ctx.webs.toList(), handoff = ctx.handoff)
 
     private suspend fun ensureConversation(web: Boolean, email: Boolean, budget: LlmService.Budget, incomingChars: Int, fresh: Boolean): Conversation {
         val s = g.settings.current()
@@ -335,6 +354,16 @@ class Agent(private val context: Context, private val g: AppGraph) {
                 g.indexer.invalidateImageScan()
                 app.emi.index.IndexScheduler.scanNow(context)
                 "${sources.joinToString(" e ") { it.label }}: ligado"
+            }
+            "open_settings" -> {
+                context.startActivity(android.content.Intent(a.args).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                "Ative o Emi na lista e volte"
+            }
+            "device" -> {
+                val cmd = DeviceCommands.parse(a.args) ?: error("Comando não reconhecido")
+                val r = g.device.run(cmd) ?: error("App não encontrado")
+                if (!r.ok) error(r.text)
+                r.text
             }
             "whatsapp_access" -> if (a.args == "resume") {
                 g.settings.setWhatsappCapture(true)

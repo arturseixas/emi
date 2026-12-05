@@ -34,6 +34,7 @@ import app.emi.websearch.WebPageReader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /** Dependências do app (sem framework de injeção: poucas peças, criadas sob demanda). */
 class AppGraph(val context: Context) {
@@ -67,11 +68,17 @@ class AppGraph(val context: Context) {
     val files by lazy { FileStore(context, { indexer }, { pdf }) }
     val mail by lazy { MailService(settings, secrets, egress) }
     val actions by lazy { Actions(context) }
+    val device by lazy { app.emi.device.DeviceControl(context, actions) }
+    val voiceOut by lazy { app.emi.voice.VoiceOutput(context) }
     val agent by lazy { Agent(context, this).also { it.load() } }
     val assist by lazy { app.emi.agent.Assist(this) }
 
     fun onStart() {
         IndexScheduler.ensurePeriodic(context)
         if (!app.emi.whatsapp.WaNotificationListener.connected) app.emi.whatsapp.WaBridge.rebind(context)
+        // Bolha ligada: volta a aparecer quando o app abre (o usuário pode tê-la arrastado para fora).
+        scope.launch {
+            if (settings.current().bubble && !app.emi.quick.QuickAccess.bubbleShowing(context)) runCatching { app.emi.quick.QuickAccess.showBubble(context) }
+        }
     }
 }

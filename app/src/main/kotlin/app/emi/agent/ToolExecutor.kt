@@ -30,6 +30,8 @@ class TurnCtx(val web: Boolean, val taint: TaintTracker, var nextN: Int = 1, val
     val actions = mutableListOf<UiAction>()
     val trace = mutableListOf<String>()
     val webs = mutableListOf<UiWeb>()
+    /** Um comando abriu outro app. */
+    var handoff = false
 }
 
 /**
@@ -63,6 +65,7 @@ class ToolExecutor(private val g: AppGraph) {
                 ToolCatalog.SET_ALARM -> alarm(call, ctx)
                 ToolCatalog.SET_REMINDER -> reminder(call, ctx)
                 ToolCatalog.OPEN_APP -> openApp(call, ctx)
+                ToolCatalog.DEVICE -> device(call, ctx)
                 else -> "Ferramenta não suportada."
             }
         } catch (t: Throwable) {
@@ -490,10 +493,29 @@ class ToolExecutor(private val g: AppGraph) {
         return "Cartão para abrir ${app.label} mostrado."
     }
 
+    /** Comando do aparelho pedido pelo modelo: roda direto se o pedido veio do usuário; depois de ler conteúdo externo, vira cartão. */
+    private fun device(call: ToolCall, ctx: TurnCtx): String {
+        val command = call.str("command") ?: return "Faltou command."
+        val cmd = app.emi.core.device.DeviceCommands.parse(command)
+            ?: return "Comando não reconhecido. Dá para: lanterna, timer, alarme, música, volume, silencioso, câmera, painéis de Wi-Fi, Bluetooth e brilho, abrir apps."
+        if (ctx.taint.tainted) {
+            ctx.actions += UiAction(UUID.randomUUID().toString(), "device", command, "Comando no celular", command, false, "Executar", warning = taintWarning(ctx))
+            return "Cartão mostrado. O comando só roda quando o usuário tocar."
+        }
+        val r = g.device.run(cmd) ?: return "Esse app não está instalado."
+        ctx.trace += "Celular: ${r.text}"
+        if (r.leftApp) ctx.handoff = true
+        r.fix?.let { ctx.actions += fixAction(it) }
+        return r.text
+    }
+
     private fun taintWarning(ctx: TurnCtx): String? =
         if (ctx.taint.tainted) "Esta ação foi sugerida depois de ler conteúdo externo (${ctx.taint.externalOrigins().take(2).joinToString()}). Confira os dados." else null
 
     companion object {
+        fun fixAction(f: app.emi.device.DeviceControl.Fix) =
+            UiAction(UUID.randomUUID().toString(), "open_settings", f.settingsAction, f.title, f.details, false, "Permitir")
+
         fun json(map: Map<String, String>): String =
             kotlinx.serialization.json.JsonObject(map.mapValues { kotlinx.serialization.json.JsonPrimitive(it.value) }).toString()
 
