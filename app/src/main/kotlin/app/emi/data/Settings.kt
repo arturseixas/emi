@@ -41,6 +41,8 @@ data class AppSettings(
     val searchRegion: String = "br-pt",
     /** Ao perguntar, ler na hora (OCR) até 12 imagens recentes ainda não lidas, mesmo fora do carregador. */
     val quickRead: Boolean = true,
+    /** Memória do assistente: fatos que o usuário pediu para lembrar entram no prompt de toda conversa. */
+    val memory: Boolean = true,
     /** Print novo na galeria: ler o texto dele logo (OCR leve, até 6 por vez), sem esperar o carregador. */
     val readNewScreenshots: Boolean = true,
     /** Modo de voz: falar as respostas. */
@@ -75,6 +77,7 @@ class Settings(private val context: Context) {
         val region = stringPreferencesKey("search_region")
         val quickRead = booleanPreferencesKey("quick_read")
         val readNewShots = booleanPreferencesKey("read_new_screenshots")
+        val memory = booleanPreferencesKey("memory")
         val voiceSpeak = booleanPreferencesKey("voice_speak")
         val voiceContinuous = booleanPreferencesKey("voice_continuous")
         val assistListens = booleanPreferencesKey("assist_listens")
@@ -106,6 +109,7 @@ class Settings(private val context: Context) {
         searchRegion = this[K.region] ?: "br-pt",
         quickRead = this[K.quickRead] ?: true,
         readNewScreenshots = this[K.readNewShots] ?: true,
+        memory = this[K.memory] ?: true,
         voiceSpeak = this[K.voiceSpeak] ?: true,
         voiceContinuous = this[K.voiceContinuous] ?: true,
         assistListens = this[K.assistListens] ?: true,
@@ -132,6 +136,7 @@ class Settings(private val context: Context) {
     suspend fun setTranscribeLanguage(v: String) = context.dataStore.edit { it[K.lang] = v }
     suspend fun setQuickRead(v: Boolean) = context.dataStore.edit { it[K.quickRead] = v }
     suspend fun setReadNewScreenshots(v: Boolean) = context.dataStore.edit { it[K.readNewShots] = v }
+    suspend fun setMemory(v: Boolean) = context.dataStore.edit { it[K.memory] = v }
     suspend fun setVoiceSpeak(v: Boolean) = context.dataStore.edit { it[K.voiceSpeak] = v }
     suspend fun setVoiceContinuous(v: Boolean) = context.dataStore.edit { it[K.voiceContinuous] = v }
     suspend fun setAssistListens(v: Boolean) = context.dataStore.edit { it[K.assistListens] = v }

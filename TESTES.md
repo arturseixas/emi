@@ -1,6 +1,20 @@
-# Emi 0.4.0: o que foi testado, o que não foi e o que falta
+# Emi 0.4.1: o que foi testado, o que não foi e o que falta
 
 Ambiente de desenvolvimento: contêiner Linux x86_64 na nuvem, **sem virtualização (sem /dev/kvm)**. Por isso não houve emulador Android nem aparelho físico: tudo que depende do celular rodando o app de verdade está na seção "Não testado". Por sua instrução, os modelos **não foram baixados** aqui; foram consultados só os metadados (tamanho, SHA-256 e licença) na API do Hugging Face. Para a voz neural, a implementação foi conferida com grafos ONNX pequenos gerados nos testes, com os mesmos nomes de entradas e saídas do Supertonic 3, e não com os pesos reais.
+
+## O que mudou na 0.4.1 (memória)
+
+Pedido: o assistente esquece o que o usuário diz na mensagem seguinte.
+
+Causa: o contexto do modelo é limitado (8192 tokens na GPU/CPU e 4096 no NPU) e a conversa recomeça quando passa de ~5,2 mil (~2,6 mil no NPU, onde o prompt de instruções já ocupa cerca de metade). Na volta, só as últimas 3 a 6 mensagens, cortadas, eram reenviadas. Com fontes numeradas no turno, isso acontecia em poucas mensagens.
+
+| Parte | Como foi feita | O que depende do aparelho |
+|---|---|---|
+| Memória de longo prazo | Tabela `memories` (esquema v3, migração automática), `MemoryRepo`, texto em `core/memory/Memory.kt`. Comandos diretos sem modelo ("lembra que…", "guarda isso:", "não esquece que…", "meu nome é…", "esquece…"); ferramenta `remember` para o modelo; bloco "Memória" no prompt (até 500 caracteres no NPU, 2000 nos outros, os itens mais novos primeiro) | Se o Gemma 4 chama `remember` sozinho quando você conta algo (não foi avaliado; os comandos diretos não dependem disso) |
+| Memória da conversa | O que o usuário disse fora da janela do histórico volta no prompt ("Antes, nesta conversa, o usuário disse…"); histórico de 4 (NPU) ou 8 mensagens, as do usuário inteiras. A conversa do modelo só recomeça quando a memória muda por fora (tela ou cartão), não depois de um `remember` feito nela | Quanto contexto sobra no Tensor G5 |
+| Segurança | Recusa senhas, códigos, CPF e cartões; remove delimitadores de dados externos; `remember` depois de conteúdo externo vira cartão com toque; esquecer sempre pede confirmação; tela com chave para desligar | |
+
+Custo: +~400 caracteres no prompt de instruções (a tolerância do teste de tamanho subiu de 6.200 para 6.600 e de 7.400 para 7.800).
 
 ## O que mudou na 0.4.0
 
@@ -59,7 +73,7 @@ Outros erros encontrados na revisão e corrigidos: contexto podia estourar no NP
 
 ## Testado (automatizado, todos passando)
 
-**161 testes**, rodados com `./gradlew :core:test :websearch:test :app:testDebugUnitTest`.
+**170 testes**, rodados com `./gradlew :core:test :websearch:test :app:testDebugUnitTest`.
 
 ### Módulo `websearch` (20 testes, JVM)
 - Parser com páginas de exemplo das versões **HTML e Lite** do DuckDuckGo: resultados orgânicos, anúncios e patrocinados ignorados, as duas versões trazem os mesmos links, link de redirecionamento `uddg=` resolvido, esquemas perigosos (`javascript:` etc.) rejeitados, página sem estrutura conhecida não vira resultado.
@@ -67,7 +81,8 @@ Outros erros encontrados na revisão e corrigidos: contexto podia estourar no NP
 - Cliente: busca por POST no HTML e grava no cache; falha de rede no HTML tenta o Lite; teto por janela recusa sem fazer requisição.
 - Limitador (intervalo mínimo e teto por janela), cache com validade e chave normalizada, leitor de páginas com cache, e o registro de saída de rede gravado a cada requisição.
 
-### Módulo `core` (80 testes, JVM)
+### Módulo `core` (84 testes, JVM)
+- **Memória** (4): pedidos de lembrar e esquecer ("lembra que…", "guarda isso:", "não esquece que…", "meu nome é…", "esquece o que eu disse sobre…") e o que **não** conta ("me lembra amanhã…", "lembra de comprar pão", "esquece" sozinho); senhas, token, CPF, cartão e CVV recusados, delimitadores de dados externos removidos, limite de 220 caracteres; tabela que não repete, acha o que esquecer e para em 60 itens; bloco do prompt dentro do limite com os itens mais novos, ferramenta `remember` só com a memória ligada. "Vou guardar isso" e "Guardei!" sem a ferramenta são pegos pela checagem de promessas.
 - **Voz natural** (5): configuração, vozes e índice de caracteres do Supertonic 3 lidos dos arquivos; pré-processamento do texto (acentos decompostos, símbolos, pontuação final, marca de idioma `<pt>`); divisão em pedaços de até 300 caracteres; inferência completa (duração, codificador, 8 passos do estimador e vocoder) com grafos ONNX de teste no ONNX Runtime real, **igual à referência em Python** (diferença máxima abaixo de 1e-4 por amostra); emojis saem no pré-processamento e letras fora do índice são puladas.
 - **Números falados** (3): valores ("R$ 1.250,50", milhões "de reais"), porcentagem, temperatura, horas (meio-dia, meia-noite e meia), datas, ordinais e "nº", unidades no singular e plural, telefone lido dígito a dígito, feminino ("duas pessoas", "uma hora"), decimais com "vírgula".
 - **Promessas sem ferramenta** (4): "Claro! Vou tocar Yellow do Coldplay no Spotify", "Estou procurando a música, só um momento", "Pronto, coloquei a playlist", "Feito! Liguei o Wi-Fi." e outras são marcadas quando nenhuma ferramenta rodou; recusas honestas ("Não consigo tocar músicas no Spotify por aqui…"), informação com fonte e citação de conteúdo externo não são; com a ferramenta rodando, nada é marcado.
@@ -83,7 +98,9 @@ Outros erros encontrados na revisão e corrigidos: contexto podia estourar no NP
 - **Fala** (6): Markdown para fala (títulos, listas, negrito, links, citações, emojis), tabela lida linha a linha com cabeçalhos e limite de linhas, código substituído, chamada de ferramenta em JSON não é lida; divisão em frases durante o streaming (abreviações como "Sr." e "ex." não cortam, bloco de código inteiro vira uma unidade, listas e tabelas cortam por linha); detecção de fim de fala (fala seguida de silêncio, silêncio sem fala, limite máximo).
 - **Formatos** (10): DOCX escrito e lido de volta (títulos, listas, tabela, acentos), DOCX inválido, Markdown, CSV (aspas, vírgulas, quebras, ponto e vírgula), divisão em trechos, reamostragem de áudio 48 kHz→16 kHz (frequência preservada, sem aliasing), WAV, datas e dias da semana, prefixos do EmbeddingGemma 2 conforme o model card.
 
-### Módulo `app` (61 testes, Robolectric com SQLite real)
+### Módulo `app` (66 testes, Robolectric com SQLite real)
+- **Memória** (4): "lembra que minha filha se chama Ana" guarda na hora (sem modelo), repetir diz que já sabia, senha é recusada, "me lembra…" não vira memória; "esquece o que eu disse da filha" mostra cartão com confirmação e só apaga depois do toque (e "esquece" sem nada parecido segue para o modelo); `remember` do modelo guarda, não duplica, recusa senha e, depois de ler email, vira cartão sem guardar; com a memória desligada nada é guardado.
+- **Telas** (23): Sistema › Memória.
 - **Modelos e voz** (4): download de um modelo em 3 partes contra um servidor HTTP local (cada parte conferida, marcador gravado, uma linha no registro de saída); retomada com `Range` de uma parte interrompida; parte pequena corrompida falha com o nome do arquivo e a parte grande já baixada é mantida; voz neural baixada vira a voz das respostas ("Supertonic 3 · Feminina 1") e, com arquivos que não carregam, a frase passa para a voz do Android sem se perder, o erro fica guardado e a frase seguinte já vai direto para a voz do Android.
 - **Prints** (3): print normal (1280×2856) vai inteiro e na resolução cheia para o OCR; print de rolagem (1280×7000) é decodificado em 3 faixas de 1280 px de largura que cobrem tudo e o texto repetido na emenda sai uma vez; o gatilho de prints novos fica armado com a galeria como gatilho e bateria fora do nível baixo, não duplica, se rearma depois de rodar e é cancelado ao desligar.
 - **Fluxo do assistente** (4), sem modelo: a pergunta do Pix roteia para a busca local, acha o comprovante mais recente, avisa o que falta ler e a falta de permissão, e oferece o cartão "Ligar Prints" que refaz a pergunta; "print do Instagram" acha o print certo; WhatsApp sem acesso mostra o diagnóstico e o cartão "Liberar acesso"; "última mensagem" traz a conversa mais recente primeiro; "contato da minha mãe" acha "Mãe ❤️"; "meu pai" sem conversa lista as conversas guardadas; notificação real com MessagingStyle passa pelo serviço de notificações, é guardada, não duplica e entra na busca.
@@ -94,7 +111,7 @@ Outros erros encontrados na revisão e corrigidos: contexto podia estourar no NP
 
 ### Build e empacotamento
 - `assembleDebug` e `assembleRelease` sem erros; Android Lint sem erros (`abortOnError = true`). Os 3 avisos `TrustAllX509TrustManager` vêm de uma classe da biblioteca BouncyCastle (`bcpkix`, dependência do PdfBox) que o Emi não usa; as conexões do Emi (Gmail, DuckDuckGo, Hugging Face) usam a validação TLS padrão do Android.
-- APK 0.4.0 (86 MB; eram 72 MB, a diferença é o ONNX Runtime) assinado com a mesma chave das versões anteriores (instala por cima).
+- APK 0.4.1 (86 MB; eram 72 MB, a diferença é o ONNX Runtime) assinado com a mesma chave das versões anteriores (instala por cima).
 - APK de release assinado (esquema v2) e verificado com `apksigner verify`; `zipalign -c -P 16` aprovado.
 - Todas as 14 bibliotecas nativas arm64 com segmentos alinhados a 16 KB, inclusive `libonnxruntime.so` (verificado com `llvm-readelf`).
 - Manifesto conferido com `aapt2`: minSdk 33, targetSdk 36, só arm64, permissões esperadas. No APK de release estão a folha com `ASSIST` e `VOICE_COMMAND`, o bloco (`QS_TILE`), os dois widgets, os atalhos e as permissões novas (`RECORD_AUDIO`, `ACCESS_NOTIFICATION_POLICY`).
@@ -130,9 +147,12 @@ Nada abaixo foi executado, porque exige o app rodando num Android de verdade:
 - Desempenho, consumo de bateria e de memória.
 - **Aparência no aparelho**: as telas foram conferidas só nas capturas do Robolectric (escuro e claro). A troca de tema com o app aberto, a barra de status no tema claro, o ícone adaptativo no lançador e a animação do glifo enquanto o modelo pensa não foram vistos num celular.
 
+- **Memória no aparelho com o modelo real**: se o Gemma 4 chama `remember` por conta própria e usa a memória e o resumo da conversa nas respostas.
 - **Voz natural no aparelho** (tudo da voz neural): download dos 16 arquivos, carregar o ONNX Runtime no Tensor G5, qualidade da pronúncia em português (o Supertonic 3 tem pt entre as 31 línguas, mas a pronúncia de nomes e siglas não foi ouvida), tempo da primeira fala e memória.
 - **Gatilho de prints novos** e o OCR em faixas com o ML Kit de verdade.
 - **Tocar música pelo nome** com o Spotify e o YouTube Music reais.
+
+**Roteiro da 0.4.1 no aparelho:** no chat, dizer "lembra que minha filha se chama Ana" e conferir em Sistema › Memória; abrir um chat novo e perguntar "como minha filha se chama?"; dizer algo sem pedir para guardar ("meu cachorro é o Thor"), fazer 4 ou 5 perguntas com fontes e voltar a perguntar o nome do cachorro; "esquece o que eu disse da filha" e tocar em Esquecer.
 
 **Roteiro da 0.4.0 no aparelho:** Sistema › Modelos › baixar Supertonic 3; Sistema › Voz e atalhos › ligar Voz natural, tocar em algumas vozes e em Testar voz; no modo de voz perguntar "quanto foi o pix de 1.250?" e ouvir a resposta; tirar um print de um comprovante e, em seguida, perguntar por ele pelo valor; tirar um print de rolagem longo e procurar uma palavra do fim; perguntar "print da conta de luz"; pedir "toca Yellow do Coldplay no Spotify".
 
@@ -155,6 +175,7 @@ Nada abaixo foi executado, porque exige o app rodando num Android de verdade:
 - **Voz:** sem palavra de ativação (o Android só oferece isso ao assistente do sistema por um serviço privilegiado); a escuta começa por toque, botão liga/desliga, bloco ou widget. Os comandos do celular entendem frases curtas e diretas; pedidos compostos ("liga a lanterna e põe um timer") vão para o modelo, que pode usar a ferramenta `device` uma vez por pedido.
 - **Comandos que o Android não permite:** Wi-Fi, Bluetooth, dados, NFC, localização e brilho abrem o painel do sistema em vez de mudar sozinhos. Alarme com dia da semana e cancelar timer não são comandos diretos (vão ao modelo, que abre o Relógio preenchido).
 - **Região da pesquisa** fixa em Brasil (pt-BR); interface só em português.
+- **Memória:** o modelo só usa o que cabe no prompt (500 caracteres no NPU, 2000 nos outros): com muitos itens, os mais antigos ficam fora do prompt (continuam guardados). Pedidos de guardar fora dos formatos reconhecidos dependem de o modelo chamar `remember`. O prompt de instruções cresceu um pouco, o que tira contexto no NPU.
 - **Voz natural:** ~401 MB baixados no app; enquanto fala usa cerca de 400–500 MB de RAM (estimativa pelos tamanhos dos grafos, não medida no aparelho) e sai da memória 3 minutos depois da última fala. A primeira fala depois de abrir o app espera o modelo carregar. Nomes estrangeiros e siglas podem sair com pronúncia estranha.
 - **Tocar música pelo nome** depende de o app de música aceitar o pedido padrão do Android (`MEDIA_PLAY_FROM_SEARCH`): alguns começam a tocar, outros só abrem a busca. Playlists e álbuns específicos seguem a mesma regra.
 - **Busca em prints:** os sinônimos são uma lista fixa (contas, comprovantes, viagens…); outras palavras dependem do texto exato ou, com o EmbeddingGemma 2, da busca por significado. Prints de rolagem acima de 20 telas são lidos só no começo.

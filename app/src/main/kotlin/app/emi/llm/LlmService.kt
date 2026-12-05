@@ -196,11 +196,15 @@ class LlmService(private val context: Context, private val models: ModelManager,
         val historyChars: Int,
         val waPerChat: Int,
         val waChats: Int,
+        /** Quanto da memória do usuário cabe no prompt. */
+        val memoryChars: Int,
+        /** Quanto do que o usuário já disse na conversa, fora do histórico, volta no prompt. */
+        val recapChars: Int,
     )
 
     suspend fun budget(): Budget =
-        if (selectedSpec()?.runtime == Runtime.NPU_TENSOR_G5) Budget(4096, 2600, 4, 500, 3, 300, 8, 3)
-        else Budget(MAX_TOKENS, 5200, 5, 1300, 6, 900, 15, 4)
+        if (selectedSpec()?.runtime == Runtime.NPU_TENSOR_G5) Budget(4096, 2600, 4, 500, 4, 300, 8, 3, memoryChars = 500, recapChars = 400)
+        else Budget(MAX_TOKENS, 5200, 5, 1300, 8, 900, 15, 4, memoryChars = 2000, recapChars = 1200)
 
     companion object {
         private const val TAG = "EmiLlm"

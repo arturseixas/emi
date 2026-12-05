@@ -20,6 +20,8 @@ class ClaimCheckTest {
             "Tocando agora: Águas de Março.",
             "Ok! Estou te enviando o arquivo.",
             "Feito! Liguei o Wi-Fi.",
+            "Pode deixar, vou guardar isso na memória.",
+            "Guardei! Seu cachorro se chama Thor.",
         ).forEach { assertWithMessage(it).that(flagged(it)).isTrue() }
     }
 
@@ -32,6 +34,8 @@ class ClaimCheckTest {
             "A reunião é amanhã às 9h, segundo o print [2].",
             "Posso tocar uma música por nome no Spotify ou no YouTube Music. Qual você quer?",
             "Coldplay é uma banda britânica formada em 1996.",
+            "Seu cachorro se chama Thor, você me contou antes.",
+            "Não guardo senhas na memória.",
             "",
         ).forEach { assertWithMessage(it).that(flagged(it)).isFalse() }
     }

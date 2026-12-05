@@ -5,7 +5,7 @@ import androidx.sqlite.execSQL
 import app.emi.core.index.SearchText
 
 internal object Schema {
-    const val VERSION = 2
+    const val VERSION = 3
 
     fun migrate(c: SQLiteConnection, vectors: Boolean, dim: Int) {
         val current = c.longValue("PRAGMA user_version").toInt()
@@ -14,6 +14,7 @@ internal object Schema {
             try {
                 if (current < 1) v1().forEach { c.execSQL(it) }
                 if (current < 2) v2(c)
+                if (current < 3) v3().forEach { c.execSQL(it) }
                 c.execSQL("PRAGMA user_version = $VERSION")
                 c.execSQL("COMMIT")
             } catch (t: Throwable) {
@@ -46,6 +47,11 @@ internal object Schema {
             last = rows.last().first
         }
     }
+
+    /** v3: memória do assistente (fatos que o usuário pediu para lembrar). */
+    private fun v3() = listOf(
+        """CREATE TABLE IF NOT EXISTS memories(id INTEGER PRIMARY KEY, text TEXT NOT NULL, key TEXT NOT NULL UNIQUE, source TEXT NOT NULL, created_at INTEGER NOT NULL)""",
+    )
 
     /** As tabelas vec0 só existem se a extensão carregou. A dimensão fica registrada no kv. */
     fun ensureVectorTables(c: SQLiteConnection, vectors: Boolean, dim: Int) {

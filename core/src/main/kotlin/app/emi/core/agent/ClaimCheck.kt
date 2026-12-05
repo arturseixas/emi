@@ -11,11 +11,11 @@ object ClaimCheck {
 
     private const val ACTIONS = "tocar|colocar|botar|abrir|ligar|desligar|procurar|buscar|pesquisar|enviar|mandar|agendar|criar|marcar|" +
         "verificar|checar|conferir|configurar|baixar|ler|tentar|reproduzir|pausar|salvar|apagar|ajustar|mudar|acessar|executar|" +
-        "providenciar|preparar|selecionar|iniciar|lembrar|avisar|chamar|ativar|desativar|gravar|anotar"
+        "providenciar|preparar|selecionar|iniciar|lembrar|avisar|chamar|ativar|desativar|gravar|anotar|guardar|memorizar|registrar"
     private const val PROGRESS = "tocando|colocando|abrindo|ligando|procurando|buscando|pesquisando|enviando|mandando|agendando|criando|" +
         "verificando|checando|conferindo|configurando|baixando|lendo|tentando|reproduzindo|preparando|selecionando|iniciando|acessando|executando|processando|carregando"
     private const val DONE = "toquei|coloquei|botei|abri|liguei|desliguei|enviei|mandei|agendei|criei|marquei|configurei|reproduzi|" +
-        "pausei|salvei|apaguei|ajustei|mudei|ativei|desativei|gravei|anotei|iniciei|selecionei|programei"
+        "pausei|salvei|apaguei|ajustei|mudei|ativei|desativei|gravei|anotei|iniciei|selecionei|programei|guardei|memorizei|registrei"
 
     private val WAIT = Regex("\\b(um momento|so um momento|um instante|so um instante|aguarde|ja ja|so um segundo)\\b")
 

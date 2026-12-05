@@ -4,9 +4,9 @@ Assistente pessoal com IA local para Android. O Emi indexa fotos, prints, PDFs, 
 
 Aparelho alvo: **Pixel 10 Pro** (Tensor G5, 16 GB). Requer Android 13 ou mais novo, processador arm64.
 
-| Voz natural | Modelo da voz | Por cima de qualquer app | Modo de voz |
+| Memória | Voz natural | Por cima de qualquer app | Modo de voz |
 |---|---|---|---|
-| ![](docs/screenshots/23_sistema_voz_natural.png) | ![](docs/screenshots/24_sistema_modelo_voz.png) | ![](docs/screenshots/19_rapido_vazio.png) | ![](docs/screenshots/22_voz_ouvindo.png) |
+| ![](docs/screenshots/25_sistema_memoria.png) | ![](docs/screenshots/23_sistema_voz_natural.png) | ![](docs/screenshots/19_rapido_vazio.png) | ![](docs/screenshots/22_voz_ouvindo.png) |
 | **Chat com Markdown e fonte** | **Ligar fonte pelo chat** | **Tema claro** | **Caixa › WhatsApp (claro)** |
 | ![](docs/screenshots/14_chat_markdown.png) | ![](docs/screenshots/15_chat_ligar_prints.png) | ![](docs/screenshots/16_claro_chat.png) | ![](docs/screenshots/17_claro_whatsapp.png) |
 | **Chat vazio** | **Confirmação de envio** | **Busca** | **Sistema › Modelos** |
@@ -15,6 +15,14 @@ Aparelho alvo: **Pixel 10 Pro** (Tensor G5, 16 GB). Requer Android 13 ou mais no
 As capturas são das telas reais do app, renderizadas nos testes (Robolectric) com dados de teste. Outras estão em [`docs/screenshots`](docs/screenshots).
 
 O que foi testado, o que não foi e o que falta: **[TESTES.md](TESTES.md)**.
+
+### Novidades da 0.4.1 (memória)
+
+- **O Emi lembra do que você conta.** Antes, o que você dizia podia sumir na pergunta seguinte: o contexto do modelo é pequeno e a conversa recomeça quando enche (mais cedo com fontes grandes ou no modelo para NPU), levando só as últimas mensagens. Agora há dois níveis de memória:
+  - **Memória de longo prazo** (Sistema › Memória): frases que você pede para guardar. "Lembra que minha filha se chama Ana", "guarda isso: moro em Recife", "não esquece que sou alérgico a dipirona" e "meu nome é Artur" são guardados na hora, sem passar pelo modelo, e entram no prompt de toda conversa. O modelo também pode guardar sozinho algo durável que você contar (ferramenta `remember`). "Esquece o que eu disse da dieta" mostra um cartão com os itens e só apaga depois do seu toque. Na tela você vê tudo, adiciona, esquece um item ou apaga tudo (com confirmação) e liga ou desliga a memória.
+  - **Memória da conversa**: o que você disse antes da janela do histórico volta resumido no prompt quando a conversa do modelo recomeça, e o histórico ficou maior (4 mensagens no NPU, 8 nos outros) com as suas mensagens inteiras.
+- **Limites de segurança.** Senhas, códigos de segurança, CPF e números de cartão nunca são guardados (o Emi recusa e explica). Depois de ler email, site ou mensagem no mesmo turno, o modelo não escreve na memória sozinho: aparece um cartão para você tocar, para que um texto malicioso não plante lembranças. O modelo é instruído a não usar a memória em buscas na web nem em emails sem você pedir. Tudo fica só no celular; são no máximo 60 itens de até 220 caracteres.
+- "Me lembra amanhã às 9h…" continua sendo lembrete (notificação), não memória.
 
 ### Novidades da 0.4.0 (voz natural, busca em prints, sem promessas falsas)
 
@@ -68,7 +76,7 @@ Revisão da interface para tirar os vícios típicos de interface gerada por IA,
 
 ## 1. Instalar
 
-1. Copie [`dist/Emi-0.4.0.apk`](dist/Emi-0.4.0.apk) (86 MB) para o celular. SHA-256: `872b9f14bf8d31becdc10e35bc0acf5b012fc72570f648449bb86ef80794295e`. Se uma versão anterior já estiver instalada, instale por cima: mesma chave, os dados e modelos baixados continuam.
+1. Copie [`dist/Emi-0.4.1.apk`](dist/Emi-0.4.1.apk) (86 MB) para o celular. SHA-256: `6aacdc10e427f586de1ea2d83e6aae9c387f7e2b0975eba50e15b4b381b57f81`. Se uma versão anterior já estiver instalada, instale por cima: mesma chave, os dados e modelos baixados continuam.
 2. Abra o arquivo no app Arquivos e permita "instalar apps desconhecidos" para ele quando o Android pedir.
 3. O Play Protect pode avisar que o app não é conhecido (ele não está na Play Store). Toque em "Mais detalhes" › "Instalar mesmo assim".
 
@@ -166,6 +174,7 @@ Os lembretes do Emi usam notificação. Libere notificações e, para que toquem
 | Texto de emails, mensagens, sites e arquivos é dado | Todo conteúdo externo vai ao modelo dentro de delimitadores de dados, com tokens de controle removidos e marcação de frases que parecem instruções. O prompt do sistema proíbe obedecer o que está dentro. Ações propostas depois de ler conteúdo externo mostram um aviso; destinatários de email que só apareceram em conteúdo externo são destacados; abrir app ou mexer no celular (ferramenta `device`) nessa situação vira cartão em vez de rodar direto. Comandos do celular só rodam sem toque quando vêm da sua própria frase. |
 | Senhas cifradas com chave do Keystore | AES-GCM com chave AES-256 gerada no Android Keystore (não exportável). A senha nunca está no código, nos logs nem no chat. |
 | Indexação pesada só carregando | O trabalho pesado do WorkManager exige carregador e armazenamento disponível. Exceções leves que você controla (Sistema › Indexação, podem ser desligadas): a "Leitura rápida ao perguntar" lê até 12 imagens recentes na hora da pergunta, e "Ler prints novos na hora" lê o texto de até 6 prints recém-tirados, só com a bateria fora do nível baixo. Vetores e o resto continuam esperando o carregador. |
+| Memória só do que você pede, no aparelho | A tabela `memories` fica no banco local. Só guarda por pedido seu (ou do modelo, com cartão de toque se houve conteúdo externo no turno); recusa senhas, códigos, CPF e cartões; apagar exige confirmação; pode ser desligada em Sistema › Memória. |
 | Permissão pedida quando a função for usada | Fotos, áudio, microfone (primeiro toque no microfone), notificações (lembretes e bolha), acesso a notificações, acesso ao Não perturbe (só se você pedir silencioso/vibrar), alarmes exatos e pastas são pedidos no momento em que você liga a função, inclusive pelo cartão do chat ("Ligar Prints", "Liberar acesso"). |
 | WhatsApp sem API não oficial nem resposta automática | O Emi lê só notificações (com sua permissão) e exportações. Para responder, abre o WhatsApp com o texto pronto (link oficial wa.me quando há telefone; senão abre a conversa com o texto copiado ou a folha de compartilhar). O envio é sempre o seu toque no botão Enviar do WhatsApp. |
 | Pesquisa na web: cache, limite, sem contornar bloqueio | Versão HTML do DuckDuckGo (Lite como reserva se a rede falhar), parser isolado no módulo `websearch` com testes. Cache de 6 h para buscas e 24 h para páginas; no mínimo 4 s entre buscas e no máximo 30 por hora. Se vier CAPTCHA ou bloqueio, o Emi não tenta de novo: avisa e oferece abrir a busca no navegador. |

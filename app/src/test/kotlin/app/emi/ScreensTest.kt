@@ -270,6 +270,15 @@ class ScreensTest {
         compose.onRoot().captureRoboImage(out("24_sistema_modelo_voz"))
     }
 
+    @Test fun sistemaMemoria() {
+        g.memory.clear()
+        listOf("Meu nome é Artur", "Minha filha se chama Ana", "Moro em Recife", "Sou alérgico a dipirona").forEach { g.memory.add(it) }
+        try {
+            show(); tab("SISTEMA"); chip("Memória"); waitText("Minha filha se chama Ana")
+            compose.onRoot().captureRoboImage(out("25_sistema_memoria"))
+        } finally { g.memory.clear() }
+    }
+
     /** A folha por cima de outro app (aqui, um fundo neutro no lugar do app aberto). */
     private fun showQuick(dark: Boolean = true) {
         compose.setContent {

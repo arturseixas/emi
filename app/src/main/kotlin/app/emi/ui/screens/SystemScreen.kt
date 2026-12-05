@@ -96,7 +96,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private enum class Sec(val key: String, val label: String) {
-    MODELS("models", "Modelos"), QUICK("quick", "Voz e atalhos"), INDEX("index", "Indexação"), MAIL("mail", "Email"), PERMS("perms", "Permissões"),
+    MODELS("models", "Modelos"), QUICK("quick", "Voz e atalhos"), MEMORY("memory", "Memória"), INDEX("index", "Indexação"), MAIL("mail", "Email"), PERMS("perms", "Permissões"),
     WEB("web", "Web"), EGRESS("egress", "Registro de saída"), ABOUT("about", "Sobre"),
 }
 
@@ -119,6 +119,7 @@ fun SystemScreen(nav: NavState) {
             when (sec) {
                 Sec.MODELS -> modelsSection(st)
                 Sec.QUICK -> item { QuickSection(st) { sec = Sec.MODELS } }
+                Sec.MEMORY -> item { MemorySection(st) }
                 Sec.INDEX -> item { IndexSection(st) }
                 Sec.MAIL -> item { MailSection(st) }
                 Sec.PERMS -> item { PermsSection(st) }
@@ -865,6 +866,66 @@ private fun StatusLine(title: String, value: String, ok: Boolean) {
 }
 
 // ---------------------------------------------------------------- Web
+
+/** Memória do assistente: o que o Emi guardou, com chave para desligar e confirmação para apagar. */
+@Composable
+private fun MemorySection(st: AppSettings) {
+    val g = LocalGraph.current
+    val c = Emi.colors
+    val scope = rememberCoroutineScope()
+    var facts by remember { mutableStateOf(g.memory.list()) }
+    var draft by remember { mutableStateOf("") }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var forgetId by remember { mutableStateOf<Long?>(null) }
+    var forgetAll by remember { mutableStateOf(false) }
+    fun reload() { facts = g.memory.list() }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Panel(title = "Memória") {
+            Text(
+                "O que você pede para o Emi lembrar (\"lembra que minha filha se chama Ana\", \"meu nome é…\") fica aqui, só neste celular, e vai para o modelo no começo de cada conversa. Senhas, códigos, CPF e cartões nunca são guardados.",
+                style = EmiType.bodySmall, color = c.inkDim,
+            )
+            SwitchRow("Usar a memória", if (st.memory) "Ligada" else "Desligada: o Emi não guarda nem usa o que está aqui", st.memory, { scope.launch { g.settings.setMemory(it) } })
+        }
+        Panel(title = "Guardado · ${facts.size}/${app.emi.core.memory.MemoryText.MAX_FACTS}") {
+            if (facts.isEmpty()) Text("Nada ainda. Diga no chat: \"lembra que eu moro em Recife\".", style = EmiType.bodySmall, color = c.inkDim)
+            facts.forEach { f ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(f.text, style = EmiType.body, color = c.ink, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    Key("Esquecer", { forgetId = f.id }, kind = KeyKind.GHOST, glyph = Glyph.TRASH, compact = true)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Field(draft, { draft = it; problem = null }, "Adicionar", placeholder = "Ex.: Sou alérgico a dipirona")
+            problem?.let { Spacer(Modifier.height(4.dp)); Text(it, style = EmiType.bodySmall, color = c.error) }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Key("Guardar", {
+                    when (val r = g.memory.add(draft, "manual")) {
+                        is app.emi.core.db.MemoryRepo.Added.New -> { draft = ""; reload() }
+                        is app.emi.core.db.MemoryRepo.Added.Already -> problem = "Isso já está guardado."
+                        is app.emi.core.db.MemoryRepo.Added.Rejected -> problem = r.reason
+                    }
+                }, kind = KeyKind.SECONDARY, compact = true, glyph = Glyph.PLUS)
+                if (facts.isNotEmpty()) Key("Apagar tudo", { forgetAll = true }, kind = KeyKind.DANGER, glyph = Glyph.TRASH, compact = true)
+            }
+        }
+    }
+    forgetId?.let { id ->
+        ConfirmDialog(
+            "Esquecer isto?", facts.firstOrNull { it.id == id }?.text.orEmpty(), "Esquecer",
+            onConfirm = { g.memory.delete(id); forgetId = null; reload() }, onDismiss = { forgetId = null }, danger = true,
+        )
+    }
+    if (forgetAll) {
+        ConfirmDialog(
+            "Apagar toda a memória?", "${facts.size} itens serão apagados. Não dá para desfazer.", "Apagar tudo",
+            onConfirm = { g.memory.clear(); forgetAll = false; reload() }, onDismiss = { forgetAll = false }, danger = true,
+        )
+    }
+}
 
 @Composable
 private fun WebSection(st: AppSettings) {

@@ -48,6 +48,7 @@ class AppGraph(val context: Context) {
     val webCache by lazy { WebCacheRepo(db) }
     val notes by lazy { NotesRepo(db) }
     val chats by lazy { ChatRepo(db) }
+    val memory by lazy { app.emi.core.db.MemoryRepo(db) }
     val folders by lazy { FoldersRepo(db) }
     val reminders by lazy { ReminderRepo(db) }
     val whatsapp by lazy { WhatsAppRepo(db) }

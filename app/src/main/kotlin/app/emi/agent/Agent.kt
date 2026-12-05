@@ -11,6 +11,8 @@ import app.emi.core.agent.ToolCall
 import app.emi.core.agent.ToolCatalog
 import app.emi.core.agent.ClaimCheck
 import app.emi.core.device.DeviceCommands
+import app.emi.core.db.MemoryRepo
+import app.emi.core.memory.MemoryText
 import app.emi.device.DeviceControl
 import app.emi.core.mail.OutgoingMail
 import app.emi.core.time.DateParsing
@@ -103,6 +105,9 @@ class Agent(private val context: Context, private val g: AppGraph) {
         upsertUi(save(UiMessage(0, UiMessage.USER, text, ts = System.currentTimeMillis())))
         var reply = save(UiMessage(0, UiMessage.ASSISTANT, "", UiExtra(), streaming = true, ts = System.currentTimeMillis()))
         upsertUi(reply)
+
+        // 0a) Memória ("lembra que…", "esquece…"): o app guarda na hora, sem o modelo.
+        memoryTurn(text, reply)?.let { r -> upsertUi(save(r)); return }
 
         // 0) Comandos do aparelho ("liga a lanterna", "timer de 5 minutos"): na hora, sem o modelo.
         DeviceCommands.parse(text)?.let { cmd ->
@@ -221,6 +226,11 @@ class Agent(private val context: Context, private val g: AppGraph) {
                         call.name to exec.execute(call, ctx)
                     }
                     nextSourceN = ctx.nextN
+                    // Algo foi guardado nesta conversa: o modelo já sabe, não precisa recomeçar a conversa.
+                    if (calls.any { it.name == ToolCatalog.REMEMBER.name }) {
+                        val st = g.settings.current()
+                        conversationKey = conversationKeyOf(web, emailOk, if (st.memory) g.memory.texts() else emptyList(), st.memory)
+                    }
                     flow = g.llm.streamToolResult(conversation, results)
                 }
                 break
@@ -250,30 +260,69 @@ class Agent(private val context: Context, private val g: AppGraph) {
         upsertUi(save(reply))
     }
 
+    private suspend fun memoryTurn(text: String, reply: UiMessage): UiMessage? {
+        val cmd = MemoryText.parse(text) ?: return null
+        val on = g.settings.current().memory
+        val trace = listOf("Memória")
+        return when (cmd) {
+            is MemoryText.Command.Remember -> {
+                val answer = if (!on) "A memória está desligada. Ligue em Sistema › Memória e peça de novo." else when (val r = g.memory.add(cmd.text, "user")) {
+                    is MemoryRepo.Added.New -> "Guardei: “${r.fact.text}”. Você vê e apaga em Sistema › Memória."
+                    is MemoryRepo.Added.Already -> "Já sabia: “${r.fact.text}”."
+                    is MemoryRepo.Added.Rejected -> r.reason
+                }
+                reply.copy(text = answer, extra = UiExtra(trace = trace), streaming = false)
+            }
+            is MemoryText.Command.Forget -> {
+                // Sem nada parecido na memória, "esquece" é conversa normal ("esquece, deixa pra lá"): segue para o modelo.
+                val found = if (on) g.memory.find(cmd.about) else emptyList()
+                if (found.isEmpty()) return null
+                val card = UiAction(
+                    java.util.UUID.randomUUID().toString(), "forget", found.joinToString(",") { it.id.toString() },
+                    if (found.size == 1) "Esquecer isto?" else "Esquecer estes ${found.size} itens?",
+                    found.joinToString("\n") { "• ${it.text}" }, confirm = true, buttonText = "Esquecer",
+                )
+                reply.copy(text = "Achei na memória. Confirme no cartão para apagar.", extra = UiExtra(actions = listOf(card), trace = trace), streaming = false)
+            }
+        }
+    }
+
     private fun extraOf(ctx: TurnCtx) = UiExtra(ctx.sources.toList(), ctx.actions.toList(), ctx.trace.toList(), ctx.webs.toList(), handoff = ctx.handoff)
 
     private suspend fun ensureConversation(web: Boolean, email: Boolean, budget: LlmService.Budget, incomingChars: Int, fresh: Boolean): Conversation {
         val s = g.settings.current()
-        val key = "$web|$email|${g.llm.selectedSpec()?.id}"
+        val facts = if (s.memory) g.memory.texts() else emptyList()
+        val key = conversationKeyOf(web, email, facts, s.memory)
         val current = conversation
         val tokens = current?.let { c -> runCatching { c.getTokenCount() }.getOrDefault(Int.MAX_VALUE) } ?: 0
         val fits = tokens < budget.resetAt && tokens + incomingChars / 3 + RESPONSE_RESERVE < budget.contextTokens
         val young = System.currentTimeMillis() - conversationStartedAt < CONVERSATION_MAX_AGE_MS
         if (!fresh && current != null && conversationKey == key && current.isAlive && fits && young) return current
         current?.runCatching { close() }
-        // Histórico curto como texto (sem as fontes antigas, cujos números não valem mais).
-        val history = if (fresh) emptyList() else _messages.value
+        // Histórico como texto (sem as fontes antigas, cujos números não valem mais). O que o usuário disse
+        // antes da janela do histórico não se perde: volta resumido em "recap" no prompt do sistema.
+        val said = _messages.value
             .filter { (it.role == UiMessage.USER || it.role == UiMessage.ASSISTANT) && it.text.isNotBlank() && !it.streaming }
-            .dropLast(1).takeLast(budget.historyMessages)
-            .map { it.role to PromptBuilder.cleanCitations(it.text, emptySet()).take(budget.historyChars) }
-        val system = PromptBuilder.systemInstruction(ZonedDateTime.now(ZoneId.systemDefault()), s.userName, web, email)
-        val tools = ToolCatalog.available(web, email, whatsappEnabled = true)
+            .dropLast(1)
+        val window = if (fresh) emptyList() else said.takeLast(budget.historyMessages)
+        val history = window.map { m ->
+            m.role to PromptBuilder.cleanCitations(m.text, emptySet()).take(if (m.role == UiMessage.USER) budget.historyChars else budget.historyChars * 2 / 3)
+        }
+        val recap = if (s.memory) MemoryText.recapBlock(said.dropLast(window.size).filter { it.role == UiMessage.USER }.map { it.text }, budget.recapChars) else ""
+        val system = PromptBuilder.systemInstruction(
+            ZonedDateTime.now(ZoneId.systemDefault()), s.userName, web, email,
+            memory = MemoryText.promptBlock(facts, budget.memoryChars), recap = recap, memoryTools = s.memory,
+        )
+        val tools = ToolCatalog.available(web, email, whatsappEnabled = true, memoryEnabled = s.memory)
         return g.llm.newConversation(system, tools, history).also {
             conversation = it
             conversationKey = key
             conversationStartedAt = System.currentTimeMillis()
         }
     }
+
+    private suspend fun conversationKeyOf(web: Boolean, email: Boolean, facts: List<String>, memoryOn: Boolean) =
+        "$web|$email|${g.llm.selectedSpec()?.id}|$memoryOn|${facts.joinToString("\u0001").hashCode()}"
 
     // ---------- Cartões de ação (executados só depois do toque/confirmação na tela) ----------
 
@@ -377,6 +426,16 @@ class Agent(private val context: Context, private val g: AppGraph) {
                 val r = g.device.run(cmd) ?: error("App não encontrado")
                 if (!r.ok) error(r.text)
                 r.text
+            }
+            "remember" -> when (val r = g.memory.add(a.args, "user")) {
+                is MemoryRepo.Added.New -> "Guardado"
+                is MemoryRepo.Added.Already -> "Já estava na memória"
+                is MemoryRepo.Added.Rejected -> error(r.reason)
+            }
+            "forget" -> {
+                val ids = a.args.split(',').mapNotNull { it.trim().toLongOrNull() }
+                ids.forEach { g.memory.delete(it) }
+                if (ids.size == 1) "Esquecido" else "${ids.size} itens esquecidos"
             }
             "whatsapp_access" -> if (a.args == "resume") {
                 g.settings.setWhatsappCapture(true)

@@ -125,7 +125,7 @@ class PrintSearchTest {
         db.close()
         val reopened = Db(BundledSQLiteDriver(), File(dir, "emi.db").absolutePath, vectorsEnabled = false)
         val engine = SearchEngine(reopened, IndexRepository(reopened))
-        assertThat(reopened.read { it.longValue("PRAGMA user_version") }).isEqualTo(2)
+        assertThat(reopened.read { it.longValue("PRAGMA user_version") }).isEqualTo(3)
         assertThat(find(engine, "comprovante de 2300 reais")).containsExactly("content://media/old")
         assertThat(find(engine, "print do pedido entregue")).containsExactly("content://media/old")
         reopened.close()

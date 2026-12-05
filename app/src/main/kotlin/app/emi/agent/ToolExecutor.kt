@@ -67,6 +67,7 @@ class ToolExecutor(private val g: AppGraph) {
                 ToolCatalog.SET_REMINDER -> reminder(call, ctx)
                 ToolCatalog.OPEN_APP -> openApp(call, ctx)
                 ToolCatalog.DEVICE -> device(call, ctx)
+                ToolCatalog.REMEMBER -> remember(call, ctx)
                 else -> "Ferramenta não suportada."
             }
         } catch (t: Throwable) {
@@ -514,6 +515,25 @@ class ToolExecutor(private val g: AppGraph) {
         if (r.leftApp) ctx.handoff = true
         r.fix?.let { ctx.actions += fixAction(it) }
         return r.text
+    }
+
+    /**
+     * Guardar na memória. Só o que o usuário disse vale: depois de ler conteúdo externo no mesmo
+     * turno (email, site, mensagem), o fato vira cartão com toque, para um texto malicioso não
+     * escrever na memória sozinho.
+     */
+    private suspend fun remember(call: ToolCall, ctx: TurnCtx): String {
+        if (!g.settings.current().memory) return "A memória está desligada (Sistema › Memória). Diga ao usuário que ele pode ligar."
+        val fact = call.str("fact") ?: return "Faltou fact."
+        if (ctx.taint.tainted) {
+            ctx.actions += UiAction(UUID.randomUUID().toString(), "remember", fact, "Guardar na memória?", fact, false, "Guardar", warning = taintWarning(ctx))
+            return "Cartão mostrado. Só é guardado quando o usuário tocar."
+        }
+        return when (val r = g.memory.add(fact, "model")) {
+            is app.emi.core.db.MemoryRepo.Added.New -> { ctx.trace += "Guardou na memória: ${r.fact.text}"; "Guardado: ${r.fact.text}" }
+            is app.emi.core.db.MemoryRepo.Added.Already -> "Já estava na memória: ${r.fact.text}"
+            is app.emi.core.db.MemoryRepo.Added.Rejected -> "NÃO GUARDADO: ${r.reason}"
+        }
     }
 
     private fun taintWarning(ctx: TurnCtx): String? =

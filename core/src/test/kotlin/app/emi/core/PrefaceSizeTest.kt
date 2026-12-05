@@ -19,7 +19,7 @@ class PrefaceSizeTest {
 
     @Test
     fun `instrucoes e ferramentas cabem no contexto do NPU`() {
-        assertThat(size(web = false, email = false)).isLessThan(6_200)
-        assertThat(size(web = true, email = true)).isLessThan(7_400)
+        assertThat(size(web = false, email = false)).isLessThan(6_600)
+        assertThat(size(web = true, email = true)).isLessThan(7_800)
     }
 }

@@ -38,7 +38,7 @@ data class ToolSpec(
     /** Grupo de função: o app só oferece ao modelo as ferramentas de funções configuradas. */
     val group: Group,
 ) {
-    enum class Group { LOCAL, WEB, FILES, EMAIL, WHATSAPP, ACTIONS }
+    enum class Group { LOCAL, WEB, FILES, EMAIL, WHATSAPP, ACTIONS, MEMORY }
 
     /** Especificação OpenAPI usada pelo LiteRT-LM (OpenApiTool). */
     fun openApiJson(): String = buildJsonObject {
@@ -182,19 +182,27 @@ object ToolCatalog {
         Risk.DEVICE, group = ToolSpec.Group.ACTIONS,
     )
 
+    val REMEMBER = ToolSpec(
+        "remember", "Guarda um fato durável sobre o usuário (nome, família, gostos) ou o que ele pedir para lembrar.",
+        listOf(Param("fact", "string", "Frase curta. Nunca senhas.")),
+        Risk.CREATE, group = ToolSpec.Group.MEMORY,
+    )
+
     val ALL = listOf(
         SEARCH_LOCAL, WEB_SEARCH, READ_WEBPAGE, LIST_FILES, READ_FILE, CREATE_FILE, EDIT_FILE, DELETE_FILE, CREATE_NOTE,
         EMAIL_SEARCH, EMAIL_READ, EMAIL_DRAFT, WHATSAPP_RECENT, WHATSAPP_PREPARE, CREATE_EVENT, SET_ALARM, SET_REMINDER, OPEN_APP, DEVICE,
+        REMEMBER,
     )
 
     fun byName(name: String): ToolSpec? = ALL.firstOrNull { it.name == name }
 
     /** Ferramentas disponíveis conforme o que o usuário ligou. */
-    fun available(webEnabled: Boolean, emailConfigured: Boolean, whatsappEnabled: Boolean): List<ToolSpec> = ALL.filter {
+    fun available(webEnabled: Boolean, emailConfigured: Boolean, whatsappEnabled: Boolean, memoryEnabled: Boolean = true): List<ToolSpec> = ALL.filter {
         when (it.group) {
             ToolSpec.Group.WEB -> webEnabled
             ToolSpec.Group.EMAIL -> emailConfigured
             ToolSpec.Group.WHATSAPP -> whatsappEnabled
+            ToolSpec.Group.MEMORY -> memoryEnabled
             else -> true
         }
     }

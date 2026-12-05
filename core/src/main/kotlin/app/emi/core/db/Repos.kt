@@ -1,5 +1,7 @@
 package app.emi.core.db
 
+import app.emi.core.memory.MemoryFact
+import app.emi.core.memory.MemoryText
 import app.emi.websearch.EgressListener
 import app.emi.websearch.ExtractedPage
 import app.emi.websearch.SearchCache
@@ -20,6 +22,49 @@ class KvStore(private val db: Db) {
     fun getBool(key: String, def: Boolean = false) = get(key)?.toBooleanStrictOrNull() ?: def
     fun putBool(key: String, v: Boolean) = put(key, v.toString())
     fun getLong(key: String, def: Long = 0) = get(key)?.toLongOrNull() ?: def
+}
+
+/** Memória do assistente: frases curtas que o usuário pediu para lembrar. Ficam só no aparelho. */
+class MemoryRepo(private val db: Db, private val clock: () -> Long = System::currentTimeMillis) {
+    sealed interface Added {
+        data class New(val fact: MemoryFact) : Added
+        data class Already(val fact: MemoryFact) : Added
+        data class Rejected(val reason: String) : Added
+    }
+
+    fun list(): List<MemoryFact> = db.read { c ->
+        c.queryList("SELECT id, text, created_at FROM memories ORDER BY id") { MemoryFact(it.getLong(0), it.getText(1), it.getLong(2)) }
+    }
+
+    fun texts(): List<String> = list().map { it.text }
+
+    fun count(): Int = db.read { c -> c.longValue("SELECT COUNT(*) FROM memories").toInt() }
+
+    /** Guarda (ou diz que já sabia). [source]: "user" (pedido direto), "model" ou "manual" (tela da memória). */
+    fun add(raw: String, source: String = "user"): Added {
+        val text = when (val c = MemoryText.clean(raw)) {
+            is MemoryText.Clean.Ok -> c.text
+            is MemoryText.Clean.Rejected -> return Added.Rejected(c.reason)
+        }
+        val key = MemoryText.key(text)
+        return db.write { c ->
+            val existing = c.queryList("SELECT id, text, created_at FROM memories WHERE key=?", key) { MemoryFact(it.getLong(0), it.getText(1), it.getLong(2)) }.firstOrNull()
+            if (existing != null) return@write Added.Already(existing)
+            if (c.longValue("SELECT COUNT(*) FROM memories") >= MemoryText.MAX_FACTS) {
+                return@write Added.Rejected("A memória está cheia (${MemoryText.MAX_FACTS} itens). Apague algo em Sistema › Memória.")
+            }
+            val now = clock()
+            c.exec("INSERT INTO memories(text, key, source, created_at) VALUES(?,?,?,?)", text, key, source, now)
+            Added.New(MemoryFact(c.lastInsertId(), text, now))
+        }
+    }
+
+    fun delete(id: Long) = db.write { c -> c.exec("DELETE FROM memories WHERE id=?", id) }
+
+    fun clear() = db.write { c -> c.exec("DELETE FROM memories") }
+
+    /** Itens que o pedido de esquecer ("a dieta") descreve. */
+    fun find(about: String): List<MemoryFact> = list().filter { MemoryText.matches(it.text, about) }
 }
 
 data class EgressEntry(
