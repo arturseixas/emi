@@ -136,9 +136,9 @@ private fun LazyListScope.modelsSection(st: AppSettings) {
             Panel(title = kind.label) {
                 Text(
                     when (kind) {
-                        ModelKind.LLM -> "Responde no chat, resume emails e sugere respostas. Precisa de um destes."
-                        ModelKind.EMBEDDING -> "Busca por significado e pelo conteúdo das fotos. Sem ele, a busca é só por palavras."
-                        ModelKind.WHISPER -> "Transcreve áudios e gravações para que entrem na busca."
+                        ModelKind.LLM -> "Chat, resumos e sugestões. Escolha um."
+                        ModelKind.EMBEDDING -> "Busca por significado e por imagem. Opcional."
+                        ModelKind.WHISPER -> "Transcreve áudios. Opcional."
                     },
                     style = EmiType.bodySmall, color = Emi.colors.inkDim,
                 )
@@ -170,14 +170,14 @@ private fun ModelsHeader(st: AppSettings) {
     val used = remember(states) { g.models.storageUsed() }
     val free = remember(states) { g.models.freeSpace() }
     Panel(title = "Downloads") {
-        Text("Os modelos são baixados aqui no app, direto do Hugging Face, numa versão fixa conferida por SHA-256. Depois disso tudo roda offline.", style = EmiType.bodySmall, color = Emi.colors.inkDim)
+        Text("Do Hugging Face, versão fixa, conferida por SHA-256.", style = EmiType.bodySmall, color = Emi.colors.inkDim)
         Spacer(Modifier.height(6.dp))
         Label("Ocupado ${fmtBytes(used)} · livre ${fmtBytes(free)}")
-        SwitchRow("Baixar só no Wi-Fi", "Os arquivos têm de 60 MB a 3,7 GB.", st.wifiOnlyDownloads, { scope.launch { g.settings.setWifiOnly(it) } })
+        SwitchRow("Baixar só no Wi-Fi", "De 60 MB a 3,7 GB por modelo", st.wifiOnlyDownloads, { scope.launch { g.settings.setWifiOnly(it) } })
         Row(verticalAlignment = Alignment.CenterVertically) {
             Key("Importar arquivo", { importer.launch(arrayOf("*/*")) }, kind = KeyKind.GHOST, glyph = Glyph.FOLDER, compact = true, enabled = importing == null)
             Spacer(Modifier.width(10.dp))
-            Text("Já tem o .litertlm ou .bin? O nome e o hash precisam bater com o catálogo.", style = EmiType.bodySmall, color = Emi.colors.inkFaint, modifier = Modifier.weight(1f))
+            Text("Arquivo .litertlm ou .bin com o nome e o hash do catálogo.", style = EmiType.bodySmall, color = Emi.colors.inkFaint, modifier = Modifier.weight(1f))
         }
         importing?.let { Spacer(Modifier.height(6.dp)); DotProgress(it) }
     }
@@ -222,12 +222,9 @@ private fun ModelRow(spec: ModelSpec, st: AppSettings) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(spec.name, style = EmiType.body, color = c.ink, modifier = Modifier.weight(1f, fill = false))
             Spacer(Modifier.width(8.dp))
-            Tag(
-                when (spec.runtime) { Runtime.CPU_GPU -> "GPU/CPU"; Runtime.NPU_TENSOR_G5 -> "NPU G5"; Runtime.CPU -> "CPU" },
-                if (spec.runtime == Runtime.NPU_TENSOR_G5) c.blue else c.inkDim,
-            )
-            if (spec.recommended) { Spacer(Modifier.width(6.dp)); Tag("recomendado", c.orange) }
-            if (selected) { Spacer(Modifier.width(6.dp)); Tag("selecionado", c.ok) }
+            Tag(when (spec.runtime) { Runtime.CPU_GPU -> "GPU/CPU"; Runtime.NPU_TENSOR_G5 -> "NPU G5"; Runtime.CPU -> "CPU" })
+            if (spec.recommended) { Spacer(Modifier.width(6.dp)); Tag("recomendado") }
+            if (selected) { Spacer(Modifier.width(6.dp)); Tag("em uso", strong = true) }
         }
         Text(spec.description, style = EmiType.bodySmall, color = c.inkDim)
         Label("${fmtBytes(spec.sizeBytes)} · ${spec.license}")
@@ -254,7 +251,7 @@ private fun ModelRow(spec: ModelSpec, st: AppSettings) {
             }
             is ModelState.Ready -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (!selected) Key("Usar", { if (spec.kind == ModelKind.EMBEDDING) confirmUse = true else use() }, kind = KeyKind.PRIMARY, glyph = Glyph.CHECK, compact = true)
-                else Label("Pronto no aparelho", color = c.ok)
+                else Label("Pronto no aparelho", color = c.ink)
                 Spacer(Modifier.weight(1f))
                 Key("Apagar", { confirmDelete = true }, kind = KeyKind.DANGER, glyph = Glyph.TRASH, compact = true)
             }
@@ -297,7 +294,7 @@ private fun LlmTestPanel(st: AppSettings) {
     var result by remember { mutableStateOf<String?>(null) }
     var running by remember { mutableStateOf(false) }
     Panel(title = "Processador") {
-        Text("Auto: NPU para arquivos do Tensor G5; GPU com reserva na CPU para os demais. Se um falhar, o Emi tenta o próximo.", style = EmiType.bodySmall, color = c.inkDim)
+        Text("Auto: NPU para arquivos do Tensor G5; GPU, com CPU de reserva, para os outros.", style = EmiType.bodySmall, color = c.inkDim)
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BackendPref.entries.forEach { b ->
@@ -306,7 +303,7 @@ private fun LlmTestPanel(st: AppSettings) {
         }
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Led(state is LlmService.State.Ready, color = c.ok)
+            Led(state is LlmService.State.Ready, color = c.ink)
             Spacer(Modifier.width(8.dp))
             Text(
                 when (val s = state) {
@@ -336,7 +333,7 @@ private fun LlmTestPanel(st: AppSettings) {
                     result = r.fold({ "\"${it.take(200)}\"\n${ms / 1000.0}s no total (inclui carregar o modelo)" }, { "Falhou: ${it.message}" })
                     running = false
                 }
-            }, kind = KeyKind.PRIMARY, glyph = Glyph.SPARK, compact = true, enabled = !running)
+            }, kind = KeyKind.PRIMARY, glyph = Glyph.PLAY, compact = true, enabled = !running)
             if (state is LlmService.State.Ready) Key("Liberar memória", { g.llm.unload(); g.embedder.release() }, kind = KeyKind.GHOST, compact = true)
         }
         result?.let { Spacer(Modifier.height(8.dp)); Text(it, style = EmiType.mono, color = c.inkDim) }
@@ -409,22 +406,21 @@ private fun IndexSection(st: AppSettings) {
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Panel(title = "Fontes") {
-            Text("Cada permissão é pedida quando você liga a fonte. Desligar tira a fonte do índice na próxima varredura.", style = EmiType.bodySmall, color = c.inkDim)
             IndexSource.entries.forEach { s ->
                 SwitchRow(
                     s.label,
                     when (s) {
-                        IndexSource.PHOTOS -> "Fotos da galeria: texto (OCR) e conteúdo visual"
-                        IndexSource.SCREENSHOTS -> "Capturas de tela: OCR completo"
-                        IndexSource.AUDIO -> "Gravações e áudios (exceto músicas), transcritos com Whisper"
-                        IndexSource.FOLDERS -> "PDFs, DOCX, TXT, MD, CSV e áudios das pastas escolhidas"
+                        IndexSource.PHOTOS -> "Texto e conteúdo visual"
+                        IndexSource.SCREENSHOTS -> "Texto das capturas de tela"
+                        IndexSource.AUDIO -> "Transcritas com Whisper, sem músicas"
+                        IndexSource.FOLDERS -> "PDF, DOCX, TXT, MD, CSV e áudio"
                     },
                     s in st.sources, { toggle(s, it) },
                 )
             }
             if (imgPerm && !fullImg && (IndexSource.PHOTOS in st.sources || IndexSource.SCREENSHOTS in st.sources)) {
-                Banner("Acesso parcial: o Emi só vê as fotos que você escolheu.", glyph = Glyph.IMAGE, color = c.warn) {
-                    Key("Escolher mais / liberar todas", { imagePerms.launch(imageRequest) }, compact = true, kind = KeyKind.GHOST)
+                Banner("Acesso parcial: o Emi só vê as fotos que você escolheu.", glyph = Glyph.IMAGE, color = c.inkDim) {
+                    Key("Escolher mais / liberar todas", { imagePerms.launch(imageRequest) }, compact = true, kind = KeyKind.SECONDARY)
                 }
             }
             if (IndexSource.FOLDERS in st.sources || folders.isNotEmpty()) {
@@ -442,9 +438,9 @@ private fun IndexSection(st: AppSettings) {
 
         Panel(title = "Leitura", accent = progress.running) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Led(charging, color = c.ok)
+                Led(charging, color = c.ink)
                 Spacer(Modifier.width(8.dp))
-                Text(if (charging) "Carregando: leitura pesada liberada" else "Fora da tomada: OCR, PDFs, áudio e vetores esperam o carregador", style = EmiType.bodySmall, color = c.inkDim)
+                Text(if (charging) "Carregando · leitura pesada liberada" else "Fora da tomada · leitura pesada espera o carregador", style = EmiType.bodySmall, color = c.inkDim)
             }
             Spacer(Modifier.height(8.dp))
             ProgressBlock(progress, heavy)
@@ -459,7 +455,7 @@ private fun IndexSection(st: AppSettings) {
             if (toEmbed > 0) { Spacer(Modifier.height(6.dp)); Label("${fmtCount(toEmbed)} trechos/imagens aguardando vetores") }
             Spacer(Modifier.height(8.dp))
             SwitchRow(
-                "Leitura rápida ao perguntar", "Quando você pergunta sobre prints ou fotos, o Emi lê na hora até 12 imagens recentes ainda não lidas, mesmo fora da tomada. O resto espera o carregador.",
+                "Leitura rápida ao perguntar", "Lê até 12 prints ou fotos recentes na hora da pergunta, mesmo fora da tomada",
                 st.quickRead, { scope.launch { g.settings.setQuickRead(it) } },
             )
             Spacer(Modifier.height(6.dp))
@@ -474,8 +470,8 @@ private fun IndexSection(st: AppSettings) {
                     Spacer(Modifier.width(8.dp))
                     Text(s.source.label, style = EmiType.body, color = c.ink, modifier = Modifier.weight(1f))
                     Text("${fmtCount(s.indexed)}/${fmtCount(s.total)}", style = EmiType.mono, color = c.ink)
-                    if (s.pending > 0) { Spacer(Modifier.width(6.dp)); Tag("${s.pending} fila", c.warn) }
-                    if (s.failed > 0) { Spacer(Modifier.width(6.dp)); Tag("${s.failed} erro", c.error) }
+                    if (s.pending > 0) { Spacer(Modifier.width(6.dp)); Tag("${s.pending} na fila") }
+                    if (s.failed > 0) { Spacer(Modifier.width(6.dp)); Tag("${s.failed} com erro", color = c.error) }
                 }
             }
         }
@@ -519,7 +515,7 @@ private fun IndexSection(st: AppSettings) {
 }
 
 @Composable
-private fun PixelIconFor(s: SourceStats) = app.emi.ui.components.PixelIcon(glyphFor(s.source), tint = Emi.colors.orange, size = 14.dp)
+private fun PixelIconFor(s: SourceStats) = app.emi.ui.components.PixelIcon(glyphFor(s.source), tint = Emi.colors.inkDim, size = 14.dp)
 
 @Composable
 private fun ProgressBlock(p: IndexProgress, heavy: List<WorkInfo>) {
@@ -532,8 +528,8 @@ private fun ProgressBlock(p: IndexProgress, heavy: List<WorkInfo>) {
             DotProgress(if (p.total > 0) p.done.toFloat() / p.total else -1f)
             if (p.total > 0) Label("${fmtCount(p.done)} de ${fmtCount(p.total)}")
         }
-        work?.state == WorkInfo.State.ENQUEUED -> Text("Leitura agendada: aguardando carregador", style = EmiType.mono, color = c.warn)
-        work?.state == WorkInfo.State.RUNNING -> Text("Leitura em andamento…", style = EmiType.mono, color = c.orange)
+        work?.state == WorkInfo.State.ENQUEUED -> Text("Leitura agendada: aguardando carregador", style = EmiType.mono, color = c.inkDim)
+        work?.state == WorkInfo.State.RUNNING -> Text("Leitura em andamento…", style = EmiType.mono, color = c.accent)
         else -> Text(if (p.lastRun > 0) "Última varredura: ${fmtDate(p.lastRun)}" else "Nenhuma varredura ainda", style = EmiType.mono, color = c.inkDim)
     }
     p.lastMessage?.let { Spacer(Modifier.height(4.dp)); Text(it, style = EmiType.bodySmall, color = c.error) }
@@ -562,12 +558,12 @@ private fun MailSection(st: AppSettings) {
         Panel(title = "Gmail (IMAP e SMTP)") {
             if (configured) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Led(true, color = c.ok); Spacer(Modifier.width(8.dp))
+                    Led(true, color = c.ink); Spacer(Modifier.width(8.dp))
                     Text(st.mailAddress, style = EmiType.body, color = c.ink, modifier = Modifier.weight(1f))
                     Key("Remover", { confirmForget = true }, kind = KeyKind.DANGER, compact = true)
                 }
                 Spacer(Modifier.height(6.dp))
-                Text("Senha de app guardada cifrada (Android Keystore). A leitura usa modo somente leitura e não marca emails como lidos. Envio só depois da sua confirmação.", style = EmiType.bodySmall, color = c.inkDim)
+                Text("Senha cifrada no Keystore. A leitura não marca como lido; enviar pede confirmação.", style = EmiType.bodySmall, color = c.inkDim)
             } else {
                 Text("1. Ative a verificação em duas etapas na sua conta Google.\n2. Crie uma senha de app (16 letras).\n3. Digite o email e a senha aqui. O Emi testa a conexão antes de guardar.", style = EmiType.bodySmall, color = c.inkDim)
                 Spacer(Modifier.height(8.dp))
@@ -620,13 +616,11 @@ private fun PermsSection(st: AppSettings) {
     val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
     @Suppress("UNUSED_EXPRESSION") tick
     Panel(title = "Permissões e acessos") {
-        Text("Nada é pedido na instalação. Cada acesso é pedido quando a função é usada; aqui você vê e muda tudo.", style = EmiType.bodySmall, color = c.inkDim)
-        Spacer(Modifier.height(8.dp))
         PermRow("Notificações", "Lembretes e progresso de downloads", g.actions.canNotify()) { notif.launch(Manifest.permission.POST_NOTIFICATIONS) }
         PermRow("Alarmes exatos", "Lembretes na hora certa", g.actions.canExact()) { ctx.safeStart(g.actions.exactAlarmSettings()) }
         PermRow("Fotos e vídeos", "Indexar fotos e prints", g.indexer.hasImagePermission()) { ctx.openAppSettings() }
         PermRow("Músicas e áudio", "Indexar gravações", g.indexer.hasAudioPermission()) { ctx.openAppSettings() }
-        PermRow("Acesso às notificações", "Ler mensagens recebidas do WhatsApp" + if (st.whatsappCapture) "" else " (captura pausada na Caixa)", WaBridge.listenerEnabled(ctx)) {
+        PermRow("Acesso às notificações", "Mensagens do WhatsApp" + if (st.whatsappCapture) "" else " · captura pausada", WaBridge.listenerEnabled(ctx)) {
             runCatching { WaBridge.openListenerSettings(ctx) }
         }
         Spacer(Modifier.height(8.dp))
@@ -638,13 +632,13 @@ private fun PermsSection(st: AppSettings) {
 private fun PermRow(title: String, subtitle: String, ok: Boolean, onFix: () -> Unit) {
     val c = Emi.colors
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Led(ok, color = c.ok)
+        Led(ok, color = c.ink)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = EmiType.body, color = c.ink)
             Text(subtitle, style = EmiType.bodySmall, color = c.inkFaint)
         }
-        Key(if (ok) "Ajustar" else "Permitir", onFix, kind = if (ok) KeyKind.GHOST else KeyKind.PRIMARY, compact = true)
+        Key(if (ok) "Ajustar" else "Permitir", onFix, kind = if (ok) KeyKind.GHOST else KeyKind.SECONDARY, compact = true)
     }
 }
 
@@ -659,11 +653,10 @@ private fun WebSection(st: AppSettings) {
     var confirmClear by remember { mutableStateOf(false) }
     Panel(title = "Pesquisa na internet") {
         Text(
-            "Quando o botão WEB do chat está ligado, o Emi pode buscar no DuckDuckGo (versão HTML), abrir as páginas e citar os links. " +
-                "Buscas e páginas ficam em cache e há um intervalo mínimo entre buscas. Se aparecer CAPTCHA ou bloqueio, o Emi não tenta contornar: avisa e oferece abrir a busca no navegador.",
+            "Com Web ligado no chat, o Emi busca no DuckDuckGo e cita os links. Com CAPTCHA, ele para e oferece abrir no navegador.",
             style = EmiType.bodySmall, color = c.inkDim,
         )
-        SwitchRow("Começar com WEB ligado", "Senão, você liga a cada conversa", st.webDefault, { scope.launch { g.settings.setWebDefault(it) } })
+        SwitchRow("Começar com Web ligado", null, st.webDefault, { scope.launch { g.settings.setWebDefault(it) } })
         Spacer(Modifier.height(6.dp))
         Key("Limpar cache da web", { confirmClear = true }, kind = KeyKind.GHOST, glyph = Glyph.TRASH, compact = true)
     }
@@ -685,7 +678,7 @@ private fun LazyListScope.egressSection() {
 private fun EgressHeader() {
     val c = Emi.colors
     Text(
-        "Tudo que saiu do celular: downloads de modelos, buscas e páginas da web, conexões com o Gmail. Indexação e IA não usam a internet.",
+        "Cada conexão que saiu do celular: modelos, web e Gmail.",
         style = EmiType.bodySmall, color = c.inkDim,
     )
 }
@@ -704,7 +697,7 @@ private fun EgressList() {
             Label("${entries.size} registros", Modifier.weight(1f))
             if (entries.isNotEmpty()) Key("Limpar", { confirmClear = true }, kind = KeyKind.GHOST, compact = true)
         }
-        if (entries.isEmpty()) Text("Nada saiu do aparelho até agora.", style = EmiType.mono, color = c.ok)
+        if (entries.isEmpty()) Text("Nada saiu do aparelho até agora.", style = EmiType.mono, color = c.ink)
         entries.forEach { e -> EgressRow(e) }
     }
     if (confirmClear) {
@@ -718,7 +711,7 @@ private fun EgressRow(e: EgressEntry) {
     val c = Emi.colors
     Panel(padding = PaddingValues(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Tag(e.method, if (e.method == "SMTP") c.orange else c.inkDim)
+            Tag(e.method, strong = e.method == "SMTP")
             Spacer(Modifier.width(8.dp))
             Text(e.host, style = EmiType.mono, color = c.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Label(fmtDate(e.ts))
@@ -741,7 +734,7 @@ private fun AboutSection() {
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Panel(title = "Emi ${BuildConfig.VERSION_NAME}") {
-            Text("Assistente pessoal com IA local. Indexação e modelos rodam no aparelho.", style = EmiType.body, color = c.ink)
+            Text("Assistente com IA local.", style = EmiType.body, color = c.ink)
             Spacer(Modifier.height(6.dp))
             Label("${Build.MANUFACTURER} ${Build.MODEL} · ${socName()} · RAM ${fmtBytes(ram)} · API ${Build.VERSION.SDK_INT}")
         }
@@ -755,7 +748,7 @@ private fun AboutSection() {
                 "PdfBox-Android · Apache 2.0",
                 "OkHttp e Coil · Apache 2.0",
                 "JavaMail para Android · EPL 2.0 / GPL 2.0 com Classpath Exception",
-                "Fontes Doto, Space Grotesk, Space Mono · SIL OFL 1.1",
+                "Fontes Doto, Geist e Geist Mono · SIL OFL 1.1",
             ).forEach { Text("· $it", style = EmiType.bodySmall, color = c.inkDim) }
         }
     }

@@ -49,9 +49,9 @@ class ScreensTest {
     private val g get() = EmiApp.graphOf(compose.activity)
     private fun out(name: String) = "build/outputs/roborazzi/$name.png"
 
-    private fun show() {
+    private fun show(dark: Boolean = true) {
         compose.setContent {
-            CompositionLocalProvider(LocalGraph provides g) { EmiTheme { EmiRoot(null) {} } }
+            CompositionLocalProvider(LocalGraph provides g) { EmiTheme(dark = dark) { EmiRoot(null) {} } }
         }
         compose.waitForIdle()
     }
@@ -164,11 +164,23 @@ class ScreensTest {
         compose.onRoot().captureRoboImage(out("15_chat_ligar_prints"))
     }
 
+    /** O app segue o tema do sistema: as mesmas telas no modo claro. */
+    @Test fun chatClaro() {
+        seedChat(); show(dark = false)
+        waitText("Enviar email?")
+        compose.onRoot().captureRoboImage(out("16_claro_chat"))
+    }
+
+    @Test fun caixaWhatsAppClaro() {
+        seedWhatsApp(); show(dark = false); tab("CAIXA"); tab("WhatsApp"); waitText("Mãe")
+        compose.onRoot().captureRoboImage(out("17_claro_whatsapp"))
+    }
+
     @Test fun busca() {
         seedIndex(); show(); tab("BUSCA")
         compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput("aluguel")
         compose.onAllNodes(hasSetTextAction()).onFirst().performImeAction()
-        waitText("Busca só por palavras", substring = true)
+        waitText("Só por palavras", substring = true)
         compose.onRoot().captureRoboImage(out("04_busca"))
     }
 

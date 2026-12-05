@@ -98,7 +98,7 @@ fun InboxScreen(nav: NavState) {
         }
     }
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("CAIXA", listOf("email · leitura não marca como lido", "whatsapp · nada é enviado sem seu toque", "lembretes do Emi")[tab])
+        ScreenHeader("CAIXA")
         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Toggle("Email", tab == 0, { tab = 0 })
             Toggle("WhatsApp", tab == 1, { tab = 1 })
@@ -136,7 +136,7 @@ private fun MailTab(nav: NavState) {
         null -> {}
         false -> EmptyState(
             Mood.IDLE, "Gmail não configurado",
-            "Use uma senha de app do Google (não a sua senha normal). Ela é digitada só em Sistema › Email e fica criptografada no Android Keystore.",
+            "Conecte o Gmail com uma senha de app em Sistema › Email.",
             action = { Key("Configurar", { nav.systemSection = "mail"; nav.tab = Tab.SYSTEM }, kind = KeyKind.PRIMARY) },
         )
         true -> when (val v = view) {
@@ -176,12 +176,12 @@ private fun MailList(onOpen: (Long) -> Unit, onNew: () -> Unit) {
         }
         Spacer(Modifier.height(8.dp))
         if (loading) Text("Conectando ao Gmail (IMAP, somente leitura)…", style = EmiType.mono, color = c.inkDim, modifier = Modifier.padding(horizontal = 16.dp))
-        error?.let { Banner("Falha no Gmail: $it", Modifier.padding(horizontal = 16.dp), color = c.error) { Key("Tentar de novo", { load() }, compact = true, kind = KeyKind.GHOST) } }
+        error?.let { Banner("Falha no Gmail: $it", Modifier.padding(horizontal = 16.dp), color = c.error) { Key("Tentar de novo", { load() }, compact = true, kind = KeyKind.SECONDARY) } }
         val list = mails ?: return@Column
         if (list.isEmpty() && !loading) EmptyState(Mood.IDLE, "Nada aqui", if (query.isBlank()) "Caixa de entrada vazia." else "Nenhum email encontrado para \"$query\".")
         LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(list, key = { it.uid }) { m ->
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.surface).border(1.dp, c.line, RoundedCornerShape(12.dp)).clickable { onOpen(m.uid) }.padding(12.dp)) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.surface).clickable { onOpen(m.uid) }.padding(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Led(!m.seen)
                         Spacer(Modifier.width(8.dp))
@@ -231,7 +231,7 @@ private fun MailRead(uid: Long, onBack: () -> Unit, onReply: (MailFull, String) 
             Label("${fmtDate(m.summary.date)} · para ${m.to.joinToString().take(80)}")
             if (UntrustedContent.looksLikeInjection(m.body)) {
                 Spacer(Modifier.height(8.dp))
-                Banner("Este email contém frases que parecem comandos para assistentes. O Emi trata tudo como texto e não obedece.", color = c.warn)
+                Banner("Este email tem frases que parecem comandos para assistentes. O Emi não obedece.", color = c.inkDim)
             }
             if (m.attachments.isNotEmpty()) {
                 Spacer(Modifier.height(6.dp))
@@ -245,7 +245,7 @@ private fun MailRead(uid: Long, onBack: () -> Unit, onReply: (MailFull, String) 
             SelectionContainer { Text(m.body.take(20_000), style = EmiType.body, color = c.inkDim) }
             Spacer(Modifier.height(16.dp))
             Field(intent, { intent = it }, "Orientação para a resposta (opcional)", placeholder = "ex.: aceito, mas só às 15h")
-            busy?.let { Spacer(Modifier.height(8.dp)); Text(it, style = EmiType.mono, color = c.orange) }
+            busy?.let { Spacer(Modifier.height(8.dp)); Text(it, style = EmiType.mono, color = c.inkDim) }
         }
         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Key("Resumir", {
@@ -255,7 +255,7 @@ private fun MailRead(uid: Long, onBack: () -> Unit, onReply: (MailFull, String) 
                     runCatching { g.assist.summarizeMail(m) }.onSuccess { summary = it }.onFailure { ctx.toast("Falhou: ${it.message}") }
                     busy = null
                 }
-            }, kind = KeyKind.GHOST, glyph = Glyph.SPARK, compact = true, enabled = busy == null)
+            }, kind = KeyKind.GHOST, glyph = Glyph.LINES, compact = true, enabled = busy == null)
             Key("Rascunhar", {
                 scope.launch {
                     if (!needLlm()) return@launch
@@ -310,7 +310,7 @@ private fun MailCompose(v: MailView.Compose, onBack: () -> Unit, onSent: () -> U
                 Row(verticalAlignment = Alignment.Bottom) {
                     Field(intent, { intent = it }, "Pedir ao Emi para escrever", Modifier.weight(1f), placeholder = "ex.: pedir orçamento da reforma")
                     Spacer(Modifier.width(8.dp))
-                    RoundKey(Glyph.SPARK, "Escrever com IA", {
+                    RoundKey(Glyph.EDIT, "Escrever rascunho", {
                         scope.launch {
                             if (g.llm.selectedSpec() == null) { ctx.toast("Baixe um modelo Gemma em Sistema › Modelos."); return@launch }
                             if (agentBusy) { ctx.toast("O chat está gerando uma resposta."); return@launch }
@@ -321,7 +321,7 @@ private fun MailCompose(v: MailView.Compose, onBack: () -> Unit, onSent: () -> U
                     }, kind = KeyKind.GHOST, enabled = intent.isNotBlank() && busy == null)
                 }
             }
-            busy?.let { Spacer(Modifier.height(8.dp)); Text(it, style = EmiType.mono, color = c.orange) }
+            busy?.let { Spacer(Modifier.height(8.dp)); Text(it, style = EmiType.mono, color = c.inkDim) }
             if (!valid && (to.isNotBlank() || body.isNotBlank())) {
                 Spacer(Modifier.height(8.dp))
                 Text("Preencha destinatário(s) válido(s), assunto e mensagem.", style = EmiType.bodySmall, color = c.inkFaint)
@@ -383,8 +383,8 @@ private fun WhatsAppTab(nav: NavState) {
     val capture = settings?.whatsappCapture != false
     LazyColumn(contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            Panel(title = "Notificações recebidas") {
-                SwitchRow("Guardar mensagens das notificações", "Só o texto das notificações do WhatsApp, guardado no celular. Nada é respondido automaticamente.", capture && listenerOn, { on ->
+            Panel(title = "Notificações") {
+                SwitchRow("Guardar mensagens", "Texto das notificações, guardado no celular", capture && listenerOn, { on ->
                     scope.launch {
                         g.settings.setWhatsappCapture(on)
                         if (on) WaBridge.rebind(ctx)
@@ -393,27 +393,27 @@ private fun WhatsAppTab(nav: NavState) {
                 })
                 Spacer(Modifier.height(6.dp))
                 when {
-                    !listenerOn -> Banner("O Android ainda não deu ao Emi o acesso às notificações. Sem ele, nenhuma mensagem chega aqui.", glyph = Glyph.BELL) {
+                    !listenerOn -> Banner("Sem acesso às notificações, nenhuma mensagem chega.", glyph = Glyph.BELL) {
                         Key("Liberar acesso", { scope.launch { g.settings.setWhatsappCapture(true) }; runCatching { WaBridge.openListenerSettings(ctx) } }, compact = true, kind = KeyKind.PRIMARY)
                     }
-                    !capture -> Label("Pausado por você · o acesso continua liberado", color = c.warn)
-                    else -> Label("Ativo · mensagens novas (e as que já estão na barra) entram aqui", color = c.ok)
+                    !capture -> Label("Pausado", color = c.inkDim)
+                    else -> Row(verticalAlignment = Alignment.CenterVertically) { Led(true); Spacer(Modifier.width(8.dp)); Label("Ativo", color = c.ink) }
                 }
                 Spacer(Modifier.height(4.dp))
-                Text("O WhatsApp só mostra notificação quando ele está fechado; mensagens antigas entram pela importação abaixo.", style = EmiType.bodySmall, color = c.inkFaint)
+                Text("Só chega o que vira notificação (WhatsApp fechado). Histórico antigo: importe abaixo.", style = EmiType.bodySmall, color = c.inkFaint)
             }
         }
         item {
-            Panel(title = "Importar conversa exportada") {
-                Text("No WhatsApp: conversa › ⋮ › Mais › Exportar conversa › Sem mídia, e escolha o Emi (ou salve o arquivo e importe aqui).", style = EmiType.bodySmall, color = c.inkDim)
+            Panel(title = "Importar conversa") {
+                Text("WhatsApp › conversa › ⋮ › Mais › Exportar conversa › Sem mídia › Emi", style = EmiType.bodySmall, color = c.inkDim)
                 Spacer(Modifier.height(8.dp))
                 Key("Importar .txt ou .zip", { importer.launch(arrayOf("text/plain", "application/zip")) }, kind = KeyKind.GHOST, glyph = Glyph.DOWNLOAD, compact = true)
             }
         }
         if (chats.isEmpty()) item { EmptyState(Mood.SLEEP, "Nenhuma conversa", "Ative a captura de notificações ou importe uma conversa exportada.") }
         items(chats, key = { it.chat }) { ch ->
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.surface).border(1.dp, c.line, RoundedCornerShape(12.dp)).clickable { openChat = ch.chat }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                PixelIcon(Glyph.BUBBLE, tint = c.ok, size = 16.dp)
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.surface).clickable { openChat = ch.chat }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                PixelIcon(Glyph.BUBBLE, tint = c.ink, size = 16.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(ch.chat, style = EmiType.body, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -456,8 +456,8 @@ private fun WaChatView(chat: String, onBack: () -> Unit) {
             items(messages.asReversed(), key = { it.ts.toString() + it.sender + it.text.hashCode() }) { m ->
                 val mine = m.sender.equals("Eu", true) || m.sender.equals("Você", true) || m.sender.equals("You", true)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
-                    Column(Modifier.fillMaxWidth(0.82f).clip(RoundedCornerShape(12.dp)).background(if (mine) c.surfaceHi else c.surface).border(1.dp, c.line, RoundedCornerShape(12.dp)).padding(10.dp)) {
-                        Label("${m.sender} · ${fmtDate(m.ts)}", color = if (mine) c.inkFaint else c.ok)
+                    Column(Modifier.fillMaxWidth(0.82f).clip(RoundedCornerShape(18.dp)).background(if (mine) c.surfaceHi else c.surface).padding(10.dp)) {
+                        Label("${m.sender} · ${fmtDate(m.ts)}", color = if (mine) c.inkFaint else c.ink)
                         Text(m.text, style = EmiType.body, color = c.ink)
                     }
                 }
@@ -468,7 +468,7 @@ private fun WaChatView(chat: String, onBack: () -> Unit) {
                 Label("Sugestões · toque para editar")
                 Spacer(Modifier.height(6.dp))
                 suggestions.forEach { s ->
-                    Text(s, style = EmiType.bodySmall, color = c.ink, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(8.dp)).border(1.dp, c.line, RoundedCornerShape(8.dp)).clickable { reply = s }.padding(10.dp))
+                    Text(s, style = EmiType.bodySmall, color = c.ink, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(14.dp)).background(c.surface).clickable { reply = s }.padding(12.dp))
                 }
                 Spacer(Modifier.height(8.dp))
             }
@@ -485,7 +485,7 @@ private fun WaChatView(chat: String, onBack: () -> Unit) {
                             .onFailure { ctx.toast("Falhou: ${it.message}") }
                         busy = false
                     }
-                }, kind = KeyKind.GHOST, glyph = Glyph.SPARK, compact = true, enabled = !busy && messages.isNotEmpty())
+                }, kind = KeyKind.GHOST, glyph = Glyph.BUBBLE, compact = true, enabled = !busy && messages.isNotEmpty())
             }
             Spacer(Modifier.height(8.dp))
             Field(reply, { reply = it }, "Mensagem", singleLine = false, minLines = 2)
@@ -507,7 +507,7 @@ private fun WaChatView(chat: String, onBack: () -> Unit) {
                 }, kind = KeyKind.PRIMARY, glyph = Glyph.OPEN, compact = true, enabled = reply.isNotBlank())
             }
             Spacer(Modifier.height(4.dp))
-            Text("O Emi só abre o WhatsApp com o texto. O envio é sempre o seu toque no botão Enviar de lá.", style = EmiType.bodySmall, color = c.inkFaint)
+            Text("O Emi abre o WhatsApp com o texto. Quem envia é você.", style = EmiType.bodySmall, color = c.inkFaint)
         }
     }
     if (confirmDelete) {
@@ -556,12 +556,12 @@ private fun RemindersTab() {
     LazyColumn(contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!canNotify) item {
             Banner("Sem permissão de notificação os lembretes não aparecem.", glyph = Glyph.BELL) {
-                Key("Permitir", { notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS) }, compact = true, kind = KeyKind.GHOST)
+                Key("Permitir", { notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS) }, compact = true, kind = KeyKind.SECONDARY)
             }
         }
         if (!canExact) item {
-            Banner("Alarmes exatos desligados: o Android pode atrasar o lembrete alguns minutos.", glyph = Glyph.ALARM, color = c.warn) {
-                Key("Permitir horário exato", { ctx.safeStart(g.actions.exactAlarmSettings()) }, compact = true, kind = KeyKind.GHOST)
+            Banner("Alarmes exatos desligados: o Android pode atrasar o lembrete alguns minutos.", glyph = Glyph.ALARM, color = c.inkDim) {
+                Key("Permitir horário exato", { ctx.safeStart(g.actions.exactAlarmSettings()) }, compact = true, kind = KeyKind.SECONDARY)
             }
         }
         item {
@@ -582,11 +582,11 @@ private fun RemindersTab() {
                 }
             }
         }
-        if (list.isEmpty()) item { EmptyState(Mood.SLEEP, "Sem lembretes", "Crie aqui ou peça no chat: \"me lembra amanhã às 9h de ligar para o banco\".") }
+        if (list.isEmpty()) item { EmptyState(Mood.SLEEP, "Sem lembretes", "Ou peça no chat: \"me lembra amanhã às 9h de ligar para o banco\".") }
         items(list, key = { it.id }) { r ->
             val upcoming = r.state == "scheduled" && r.at > System.currentTimeMillis()
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.surface).border(1.dp, c.line, RoundedCornerShape(12.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                PixelIcon(Glyph.BELL, tint = if (upcoming) c.orange else c.inkFaint, size = 16.dp)
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.surface).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                PixelIcon(Glyph.BELL, tint = if (upcoming) c.ink else c.inkFaint, size = 16.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(r.text, style = EmiType.body, color = if (upcoming) c.ink else c.inkDim, maxLines = 2, overflow = TextOverflow.Ellipsis)

@@ -47,31 +47,18 @@ import androidx.compose.ui.unit.dp
 import app.emi.ui.theme.Emi
 import app.emi.ui.theme.EmiType
 
-/** Fundo com grade de pontos, como uma tela de matriz de LEDs. */
+/** Fundo liso. A matriz de pontos fica nos títulos, ícones e no símbolo, não atrás do texto. */
 @Composable
-fun DotGrid(modifier: Modifier = Modifier, spacing: Dp = 14.dp, content: @Composable BoxScope.() -> Unit) {
-    val c = Emi.colors
-    Box(modifier.fillMaxSize().background(c.bg)) {
-        Canvas(Modifier.fillMaxSize()) {
-            val step = spacing.toPx()
-            val r = 1.1.dp.toPx()
-            var y = step / 2
-            while (y < size.height) {
-                var x = step / 2
-                while (x < size.width) {
-                    drawCircle(c.dot, r, Offset(x, y))
-                    x += step
-                }
-                y += step
-            }
-        }
-        content()
-    }
+fun Backdrop(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+    Box(modifier.fillMaxSize().background(Emi.colors.bg), content = content)
 }
 
 enum class KeyKind { PRIMARY, SECONDARY, GHOST, DANGER }
 
-/** Botão em forma de tecla, inspirado nos teclados da Teenage Engineering. */
+/**
+ * Botão em pílula. PRIMARY (vermelho) é a ação principal da tela; SECONDARY é preenchido com a
+ * cor do texto; GHOST é um bloco discreto. Sem contornos.
+ */
 @Composable
 fun Key(
     text: String,
@@ -83,29 +70,30 @@ fun Key(
     compact: Boolean = false,
 ) {
     val c = Emi.colors
-    val (bg, fg, border) = when (kind) {
-        KeyKind.PRIMARY -> Triple(c.orange, Color.Black, null)
-        KeyKind.SECONDARY -> Triple(c.key, c.keyInk, null)
-        KeyKind.GHOST -> Triple(Color.Transparent, c.ink, c.line)
-        KeyKind.DANGER -> Triple(Color.Transparent, c.error, c.error.copy(alpha = 0.6f))
+    val (bg, fg) = when (kind) {
+        KeyKind.PRIMARY -> c.accent to c.onAccent
+        KeyKind.SECONDARY -> c.ink to c.bg
+        KeyKind.GHOST -> c.surfaceHi to c.ink
+        KeyKind.DANGER -> c.surfaceHi to c.error
     }
-    val alpha = if (enabled) 1f else 0.35f
+    // Desabilitado: bloco neutro e texto apagado, em qualquer tipo (vermelho transparente fica sujo).
+    val alpha = if (enabled) 1f else 0.45f
+    val fill = if (enabled) bg else c.surfaceHi
     Row(
         modifier
             .clip(RoundedCornerShape(50))
-            .background(bg.copy(alpha = bg.alpha * alpha))
-            .then(if (border != null) Modifier.border(1.dp, border.copy(alpha = alpha), RoundedCornerShape(50)) else Modifier)
+            .background(fill)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .defaultMinSize(minHeight = if (compact) 34.dp else 44.dp)
-            .padding(horizontal = if (compact) 12.dp else 18.dp, vertical = if (compact) 6.dp else 10.dp),
+            .defaultMinSize(minHeight = if (compact) 36.dp else 46.dp)
+            .padding(horizontal = if (compact) 14.dp else 20.dp, vertical = if (compact) 7.dp else 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
         if (glyph != null) {
-            PixelIcon(glyph, size = if (compact) 12.dp else 14.dp, tint = fg.copy(alpha = alpha))
+            PixelIcon(glyph, size = if (compact) 12.dp else 14.dp, tint = if (enabled) fg else c.inkFaint)
             Spacer(Modifier.width(8.dp))
         }
-        Text(text.uppercase(), style = EmiType.label, color = fg.copy(alpha = alpha), maxLines = 1)
+        Text(text, style = EmiType.button, color = if (enabled) fg else c.inkFaint.copy(alpha = alpha + 0.3f), maxLines = 1)
     }
 }
 
@@ -114,8 +102,8 @@ fun Key(
 fun RoundKey(glyph: Glyph, description: String, onClick: () -> Unit, modifier: Modifier = Modifier, kind: KeyKind = KeyKind.SECONDARY, enabled: Boolean = true, size: Dp = 44.dp) {
     val c = Emi.colors
     val (bg, fg) = when (kind) {
-        KeyKind.PRIMARY -> c.orange to Color.Black
-        KeyKind.SECONDARY -> c.key to c.keyInk
+        KeyKind.PRIMARY -> c.accent to c.onAccent
+        KeyKind.SECONDARY -> c.ink to c.bg
         KeyKind.GHOST -> c.surfaceHi to c.ink
         KeyKind.DANGER -> c.surfaceHi to c.error
     }
@@ -123,13 +111,13 @@ fun RoundKey(glyph: Glyph, description: String, onClick: () -> Unit, modifier: M
         modifier
             .size(size)
             .clip(CircleShape)
-            .background(if (enabled) bg else bg.copy(alpha = 0.3f))
+            .background(if (enabled) bg else c.surfaceHi)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { PixelIcon(glyph, size = size * 0.36f, tint = fg, description = description) }
+    ) { PixelIcon(glyph, size = size * 0.36f, tint = if (enabled) fg else c.inkFaint, description = description) }
 }
 
-/** Rótulo em mono maiúsculo, como serigrafia num aparelho. */
+/** Rótulo de seção e metadados: mono maiúsculo. */
 @Composable
 fun Label(text: String, modifier: Modifier = Modifier, color: Color = Emi.colors.inkDim) {
     Text(text.uppercase(), style = EmiType.label, color = color, modifier = modifier, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -141,23 +129,23 @@ fun Panel(
     title: String? = null,
     trailing: (@Composable () -> Unit)? = null,
     accent: Boolean = false,
-    padding: PaddingValues = PaddingValues(14.dp),
+    padding: PaddingValues = PaddingValues(16.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = Emi.colors
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = c.surface,
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, if (accent) c.orange.copy(alpha = 0.7f) else c.line),
+        shape = RoundedCornerShape(22.dp),
     ) {
         Column(Modifier.padding(padding)) {
             if (title != null || trailing != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    if (title != null) Label(title, Modifier.weight(1f), color = if (accent) c.orange else c.inkDim)
+                    if (accent) { Led(true); Spacer(Modifier.width(8.dp)) }
+                    if (title != null) Label(title, Modifier.weight(1f))
                     trailing?.invoke()
                 }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
             }
             content()
         }
@@ -165,27 +153,22 @@ fun Panel(
 }
 
 @Composable
-fun Led(on: Boolean, modifier: Modifier = Modifier, color: Color = Emi.colors.orange) {
+fun Led(on: Boolean, modifier: Modifier = Modifier, color: Color = Emi.colors.accent) {
     val c = Emi.colors
-    Box(modifier.size(8.dp).clip(CircleShape).background(if (on) color else c.line))
+    Box(modifier.size(7.dp).clip(CircleShape).background(if (on) color else c.inkFaint))
 }
 
-/** Barra de progresso em segmentos (estilo Nothing). progress < 0 = indeterminado. */
+/** Barra de progresso em pontos. progress < 0 = indeterminado. */
 @Composable
-fun DotProgress(progress: Float, modifier: Modifier = Modifier, segments: Int = 24, color: Color = Emi.colors.orange) {
+fun DotProgress(progress: Float, modifier: Modifier = Modifier, segments: Int = 32, color: Color = Emi.colors.ink) {
     val c = Emi.colors
-    Canvas(modifier.fillMaxWidth().height(8.dp)) {
-        val gap = 3.dp.toPx()
-        val w = (size.width - gap * (segments - 1)) / segments
+    Canvas(modifier.fillMaxWidth().height(6.dp)) {
+        val step = size.width / segments
+        val r = minOf(size.height / 2, step * 0.32f)
         val filled = if (progress < 0) -1 else (progress.coerceIn(0f, 1f) * segments).toInt()
         for (i in 0 until segments) {
             val on = filled >= 0 && i < filled
-            drawRoundRect(
-                if (on) color else c.line,
-                topLeft = Offset(i * (w + gap), 0f),
-                size = androidx.compose.ui.geometry.Size(w, size.height),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),
-            )
+            drawCircle(if (on) color else c.surfaceHi, r, Offset(i * step + step / 2, size.height / 2))
         }
     }
 }
@@ -193,18 +176,16 @@ fun DotProgress(progress: Float, modifier: Modifier = Modifier, segments: Int = 
 @Composable
 fun Toggle(text: String, checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val c = Emi.colors
+    // Selecionado = preenchido com a cor do texto; sem bolinha nem contorno.
     Row(
         modifier
             .clip(RoundedCornerShape(50))
-            .background(if (checked) c.ink else Color.Transparent)
-            .border(1.dp, if (checked) c.ink else c.line, RoundedCornerShape(50))
+            .background(if (checked) c.ink else c.surface)
             .clickable(enabled = enabled, role = Role.Switch) { onChange(!checked) }
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Led(checked, color = c.orange)
-        Spacer(Modifier.width(8.dp))
-        Text(text.uppercase(), style = EmiType.label, color = if (checked) c.keyInk else c.inkDim)
+        Text(text, style = EmiType.button, color = if (checked) c.bg else c.inkDim)
     }
 }
 
@@ -220,13 +201,13 @@ fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boo
             if (subtitle != null) Text(subtitle, style = EmiType.bodySmall, color = c.inkDim)
         }
         Spacer(Modifier.width(12.dp))
-        // Interruptor deslizante desenhado à mão.
+        // Interruptor monocromático: ligado = trilho na cor do texto.
         Box(
             Modifier.size(width = 46.dp, height = 26.dp).clip(RoundedCornerShape(50))
-                .background(if (checked) c.orange else c.surfaceHi).border(1.dp, c.line, RoundedCornerShape(50)),
+                .background(if (checked) c.ink else c.surfaceHi),
             contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
         ) {
-            Box(Modifier.padding(3.dp).size(20.dp).clip(CircleShape).background(if (checked) Color.Black else c.inkDim))
+            Box(Modifier.padding(3.dp).size(20.dp).clip(CircleShape).background(if (checked) c.bg else c.inkFaint))
         }
     }
 }
@@ -250,8 +231,8 @@ fun Field(
         Label(label)
         Spacer(Modifier.height(6.dp))
         Box(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.bg).border(1.dp, c.line, RoundedCornerShape(10.dp))
-                .padding(horizontal = 12.dp, vertical = 11.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.surfaceHi)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
         ) {
             if (value.isEmpty() && placeholder.isNotEmpty()) Text(placeholder, style = style, color = c.inkFaint)
             BasicTextField(
@@ -260,7 +241,7 @@ fun Field(
                 singleLine = singleLine,
                 minLines = minLines,
                 textStyle = style.copy(color = c.ink),
-                cursorBrush = SolidColor(c.orange),
+                cursorBrush = SolidColor(c.accent),
                 visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
                 keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else keyboardType),
                 modifier = Modifier.fillMaxWidth(),
@@ -273,11 +254,11 @@ fun Field(
 @Composable
 fun ScreenHeader(title: String, subtitle: String? = null, trailing: (@Composable () -> Unit)? = null) {
     val c = Emi.colors
-    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = EmiType.title, color = c.ink)
             if (subtitle != null) {
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(4.dp))
                 Label(subtitle)
             }
         }
@@ -303,16 +284,16 @@ fun ConfirmDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = c.surface,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(24.dp),
         title = { Text(title, style = EmiType.heading, color = c.ink) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (warning != null) {
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.orangeDim.copy(alpha = 0.35f)).padding(10.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.surfaceHi).padding(12.dp),
                         verticalAlignment = Alignment.Top,
                     ) {
-                        PixelIcon(Glyph.WARN, tint = c.orange, size = 14.dp)
+                        PixelIcon(Glyph.WARN, tint = c.accent, size = 14.dp)
                         Spacer(Modifier.width(8.dp))
                         Text(warning, style = EmiType.bodySmall, color = c.ink)
                     }
@@ -330,7 +311,7 @@ fun ConfirmDialog(
 fun EmptyState(mood: Mood, title: String, body: String, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
     val c = Emi.colors
     Column(modifier.fillMaxWidth().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        EmiMascot(mood, size = 72.dp)
+        DotOrb(mood, size = 64.dp)
         Spacer(Modifier.height(14.dp))
         Text(title, style = EmiType.heading, color = c.ink)
         Spacer(Modifier.height(6.dp))
@@ -342,31 +323,32 @@ fun EmptyState(mood: Mood, title: String, body: String, modifier: Modifier = Mod
     }
 }
 
-/** Faixa de aviso (bloqueio, erro, permissão faltando). */
+/** Aviso (bloqueio, erro, permissão faltando): bloco liso, o ícone leva a cor. */
 @Composable
-fun Banner(text: String, modifier: Modifier = Modifier, glyph: Glyph = Glyph.WARN, color: Color = Emi.colors.orange, action: (@Composable () -> Unit)? = null) {
+fun Banner(text: String, modifier: Modifier = Modifier, glyph: Glyph = Glyph.WARN, color: Color = Emi.colors.accent, action: (@Composable () -> Unit)? = null) {
     val c = Emi.colors
     Column(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = 0.12f))
-            .border(1.dp, color.copy(alpha = 0.5f), RoundedCornerShape(12.dp)).padding(12.dp),
+        modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.surfaceHi).padding(14.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
-            PixelIcon(glyph, tint = color, size = 14.dp)
+            PixelIcon(glyph, tint = color, size = 14.dp, modifier = Modifier.padding(top = 3.dp))
             Spacer(Modifier.width(10.dp))
             Text(text, style = EmiType.bodySmall, color = c.ink, modifier = Modifier.weight(1f))
         }
         if (action != null) {
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
             action()
         }
     }
 }
 
+/** Etiqueta pequena. [strong] = preenchida com a cor do texto (ex.: o modelo em uso). */
 @Composable
-fun Tag(text: String, color: Color = Emi.colors.inkDim, modifier: Modifier = Modifier) {
+fun Tag(text: String, modifier: Modifier = Modifier, strong: Boolean = false, color: Color = Emi.colors.inkDim) {
+    val c = Emi.colors
     Text(
-        text.uppercase(), style = EmiType.label, color = color, maxLines = 1,
-        modifier = modifier.border(1.dp, color.copy(alpha = 0.5f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+        text.uppercase(), style = EmiType.label, color = if (strong) c.bg else color, maxLines = 1,
+        modifier = modifier.clip(RoundedCornerShape(50)).background(if (strong) c.ink else c.surfaceHi).padding(horizontal = 8.dp, vertical = 3.dp),
     )
 }
 

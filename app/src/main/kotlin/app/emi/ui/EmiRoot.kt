@@ -37,8 +37,7 @@ import app.emi.core.index.Discovered
 import app.emi.index.FolderScanner
 import app.emi.index.IndexScheduler
 import app.emi.ui.components.ConfirmDialog
-import app.emi.ui.components.Divider
-import app.emi.ui.components.DotGrid
+import app.emi.ui.components.Backdrop
 import app.emi.ui.components.Glyph
 import app.emi.ui.components.PixelIcon
 import app.emi.ui.screens.ChatScreen
@@ -100,7 +99,7 @@ fun EmiRoot(shared: SharedPayload?, onSharedHandled: () -> Unit) {
 
     BackHandler(enabled = nav.tab != Tab.CHAT) { nav.tab = Tab.CHAT }
 
-    DotGrid {
+    Backdrop {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Box(Modifier.weight(1f)) {
                 when (nav.tab) {
@@ -204,8 +203,7 @@ private fun SharedDialog(
 private fun BottomBar(current: Tab, onSelect: (Tab) -> Unit) {
     val c = Emi.colors
     Column(Modifier.fillMaxWidth().background(c.bg).navigationBarsPadding()) {
-        Divider()
-        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceAround) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceAround) {
             for (t in Tab.entries) {
                 val active = t == current
                 Column(
@@ -214,7 +212,7 @@ private fun BottomBar(current: Tab, onSelect: (Tab) -> Unit) {
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Box(Modifier.size(5.dp).clip(CircleShape).background(if (active) c.orange else androidx.compose.ui.graphics.Color.Transparent))
+                    Box(Modifier.size(5.dp).clip(CircleShape).background(if (active) c.accent else androidx.compose.ui.graphics.Color.Transparent))
                     Spacer(Modifier.height(4.dp))
                     PixelIcon(t.glyph, size = 18.dp, tint = if (active) c.ink else c.inkFaint, description = t.label)
                     Spacer(Modifier.height(4.dp))

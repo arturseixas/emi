@@ -1,5 +1,6 @@
 package app.emi.ui.components
 
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -24,14 +25,14 @@ import androidx.compose.ui.unit.dp
 import app.emi.ui.theme.Emi
 import kotlinx.coroutines.delay
 
-/** Ícones em pixel art 7×7, desenhados no Canvas (sem bitmaps). */
+/** Ícones 7×7 em matriz de pontos, desenhados no Canvas (sem bitmaps). */
 enum class Glyph(vararg rows: String) {
     CHAT(".XXXXX.", "X.....X", "X.....X", "X.....X", ".XXXXX.", ".X.....", "X......"),
     SEARCH(".XXX...", "X...X..", "X...X..", "X...X..", ".XXX...", "....XX.", ".....XX"),
     FILES("XXXX...", "X..XX..", "X...XX.", "X....X.", "X....X.", "X....X.", "XXXXXX."),
     INBOX(".XXXXX.", "X.....X", "X.....X", "XX...XX", "X.XXX.X", "X.....X", "XXXXXXX"),
     SYSTEM("..XXX..", ".X...X.", "X..X..X", "X..X..X", "X.....X", ".X...X.", "..XXX.."),
-    SEND("X......", "XXX....", "X.XXX..", "X...XXX", "X.XXX..", "XXX....", "X......"),
+    SEND("...X...", "..XXX..", ".X.X.X.", "X..X..X", "...X...", "...X...", "...X..."),
     PLUS("...X...", "...X...", "...X...", "XXXXXXX", "...X...", "...X...", "...X..."),
     CLOSE("X.....X", ".X...X.", "..X.X..", "...X...", "..X.X..", ".X...X.", "X.....X"),
     CHECK(".......", "......X", ".....X.", "X...X..", ".X.X...", "..X....", "......."),
@@ -54,7 +55,9 @@ enum class Glyph(vararg rows: String) {
     WARN("...X...", "..X.X..", "..X.X..", ".X.X.X.", ".X...X.", "X..X..X", "XXXXXXX"),
     LOCK("..XXX..", ".X...X.", ".X...X.", "XXXXXXX", "XXX.XXX", "XXX.XXX", "XXXXXXX"),
     BUBBLE(".XXXXX.", "X.....X", "X.X.X.X", "X.....X", ".XXXXX.", "X......", "......."),
-    SPARK("...X...", "...X...", "..XXX..", "XXXXXXX", "..XXX..", "...X...", "...X..."),
+    PLAY(".X.....", ".XX....", ".XXX...", ".XXXX..", ".XXX...", ".XX....", ".X....."),
+    LINES(".......", "XXXXXXX", ".......", "XXXXXXX", ".......", "XXXX...", "......."),
+    INFO("...X...", ".......", "...X...", "...X...", "...X...", "...X...", "..XXX.."),
     FOLDER("XXX....", "X..XXXX", "X.....X", "X.....X", "X.....X", "X.....X", "XXXXXXX"),
     PDF("XXXXXX.", "X....XX", "X.XX..X", "X.X.X.X", "X.XX..X", "X.X...X", "XXXXXXX");
 
@@ -68,9 +71,10 @@ fun PixelIcon(glyph: Glyph, modifier: Modifier = Modifier, size: Dp = 18.dp, tin
         val rows = glyph.bits
         val n = rows.size
         val px = this.size.minDimension / n
+        val r = px * 0.46f
         rows.forEachIndexed { y, row ->
             row.forEachIndexed { x, ch ->
-                if (ch == 'X') drawRect(tint, Offset(x * px, y * px), Size(px + 0.5f, px + 0.5f))
+                if (ch == 'X') drawCircle(tint, r, Offset(x * px + px / 2, y * px + px / 2))
             }
         }
     }
@@ -78,66 +82,46 @@ fun PixelIcon(glyph: Glyph, modifier: Modifier = Modifier, size: Dp = 18.dp, tin
 
 enum class Mood { IDLE, THINK, HAPPY, ALERT, SLEEP }
 
-private val BASE = listOf(
-    ".....OO.....",
-    ".....WW.....",
-    "..WWWWWWWW..",
-    ".WWWWWWWWWW.",
-    ".WWKKWWKKWW.",
-    ".WWKKWWKKWW.",
-    ".WWWWWWWWWW.",
-    ".WOOWWWWOOW.",
-    ".WWWWKKWWWW.",
-    "..WWWWWWWW..",
-    "...WW..WW...",
-    "..WWW..WWW..",
-)
+/** Pontos em anéis concêntricos (1 + 6 + 12 + 18): o símbolo do Emi. */
+private data class OrbDot(val ring: Int, val x: Float, val y: Float)
 
-private fun sprite(mood: Mood, blink: Boolean): List<String> {
-    val s = BASE.toMutableList()
-    when (mood) {
-        Mood.IDLE -> Unit
-        Mood.THINK -> { s[4] = ".WWWKKWWKKW."; s[5] = ".WWWWWWWWWW."; s[8] = ".WWWWWKWWWW." }
-        Mood.HAPPY -> { s[4] = ".WWWWWWWWWW."; s[5] = ".WWKKWWKKWW."; s[8] = ".WWKWWWWKWW."; s[9] = "..WWKKKKWW.." }
-        Mood.ALERT -> { s[4] = ".WWOOWWOOWW."; s[5] = ".WWOOWWOOWW."; s[8] = ".WWWWKKWWWW."; s[9] = "..WWWKKWWW.." }
-        Mood.SLEEP -> { s[4] = ".WWWWWWWWWW."; s[5] = ".WKKKWWKKKW."; s[8] = ".WWWWWWWWWW."; s[0] = "............" }
-    }
-    if (blink && (mood == Mood.IDLE || mood == Mood.THINK)) {
-        s[4] = ".WWWWWWWWWW."; s[5] = ".WWKKWWKKWW."
-    }
-    return s
-}
-
-/** O Emi: um robozinho em pixel art que pisca e muda de humor. */
-@Composable
-fun EmiMascot(mood: Mood, modifier: Modifier = Modifier, size: Dp = 64.dp, animate: Boolean = true) {
-    val c = Emi.colors
-    var blink by remember { mutableStateOf(false) }
-    if (animate) {
-        LaunchedEffect(mood) {
-            while (true) {
-                delay(2600L + (0..1800).random())
-                blink = true; delay(140); blink = false
-            }
+private val ORB: List<OrbDot> = buildList {
+    add(OrbDot(0, 0f, 0f))
+    for (ring in 1..3) {
+        val count = ring * 6
+        for (i in 0 until count) {
+            val a = (2 * Math.PI * i / count - Math.PI / 2).toFloat()
+            add(OrbDot(ring, ring * kotlin.math.cos(a), ring * kotlin.math.sin(a)))
         }
     }
-    val pulse = if (animate && mood == Mood.THINK) {
-        val t = rememberInfiniteTransition(label = "antena")
-        t.animateFloat(0.25f, 1f, infiniteRepeatable(tween(520), RepeatMode.Reverse), label = "pulso").value
-    } else 1f
-    val rows = sprite(mood, blink)
+}
+
+/**
+ * O Emi como matriz de pontos. Parado: pontos fixos. Pensando: uma onda corre do centro para fora.
+ * Alerta: o ponto central fica vermelho. Sem modelo: pontos apagados.
+ */
+@Composable
+fun DotOrb(mood: Mood, modifier: Modifier = Modifier, size: Dp = 64.dp, animate: Boolean = true) {
+    val c = Emi.colors
+    val phase = if (animate && mood == Mood.THINK) {
+        val t = rememberInfiniteTransition(label = "onda")
+        t.animateFloat(0f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart), label = "fase").value
+    } else -1f
     Canvas(modifier.size(size).semantics { contentDescription = "Emi" }) {
-        val px = this.size.minDimension / 12f
-        rows.forEachIndexed { y, row ->
-            row.forEachIndexed { x, ch ->
-                val color = when (ch) {
-                    'W' -> c.ink
-                    'K' -> c.bg
-                    'O' -> if (y == 0) c.orange.copy(alpha = pulse) else c.orange
-                    else -> null
-                }
-                if (color != null) drawRect(color, Offset(x * px, y * px), Size(px + 0.6f, px + 0.6f))
+        val step = this.size.minDimension / 7.4f
+        val center = Offset(this.size.width / 2, this.size.height / 2)
+        for (d in ORB) {
+            val base = when (mood) {
+                Mood.SLEEP -> c.inkFaint
+                else -> c.ink
             }
+            val color = if (d.ring == 0 && (mood == Mood.ALERT || mood == Mood.THINK)) c.accent else base
+            val alpha = if (phase >= 0f) {
+                val dist = kotlin.math.abs(phase * 4f - d.ring)
+                (1f - dist / 1.6f).coerceIn(0.25f, 1f)
+            } else if (mood == Mood.SLEEP) 0.8f else 1f
+            val r = step * (0.36f - d.ring * 0.05f)
+            drawCircle(color.copy(alpha = color.alpha * alpha), r, Offset(center.x + d.x * step, center.y + d.y * step))
         }
     }
 }

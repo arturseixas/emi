@@ -63,7 +63,7 @@ import app.emi.ui.NavState
 import app.emi.ui.Tab
 import app.emi.ui.components.Banner
 import app.emi.ui.components.ConfirmDialog
-import app.emi.ui.components.EmiMascot
+import app.emi.ui.components.DotOrb
 import app.emi.ui.components.Glyph
 import app.emi.ui.components.Key
 import app.emi.ui.components.KeyKind
@@ -111,13 +111,13 @@ fun ChatScreen(nav: NavState, openSource: (String) -> Unit) {
         is LlmService.State.Loading -> "carregando ${s.model} · ${s.backend}…"
         is LlmService.State.Error -> "erro no modelo"
         LlmService.State.NoModel -> "sem modelo"
-        LlmService.State.Idle -> if (hasModel) "pronto · roda no aparelho" else "sem modelo — baixe em sistema"
+        LlmService.State.Idle -> if (hasModel) "pronto" else "sem modelo"
     }
 
     Column(Modifier.fillMaxSize().imePadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            EmiMascot(mood, size = 44.dp)
-            Spacer(Modifier.width(12.dp))
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            DotOrb(mood, size = 40.dp)
+            Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text("EMI", style = EmiType.title, color = Emi.colors.ink)
                 Label(status, color = if (llmState is LlmService.State.Error) Emi.colors.error else Emi.colors.inkDim)
@@ -147,15 +147,15 @@ fun ChatScreen(nav: NavState, openSource: (String) -> Unit) {
 private fun ChatEmpty(hasModel: Boolean, onSuggestion: (String) -> Unit, onModels: () -> Unit) {
     val c = Emi.colors
     Column(Modifier.fillMaxWidth().padding(top = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        EmiMascot(if (hasModel) Mood.HAPPY else Mood.SLEEP, size = 96.dp)
-        Spacer(Modifier.height(16.dp))
-        Text(if (hasModel) "Oi! Pergunte sobre seus arquivos." else "Preciso de um modelo para conversar.", style = EmiType.heading, color = c.ink)
-        Spacer(Modifier.height(6.dp))
-        Text(
-            if (hasModel) "Tudo roda aqui no celular. Eu cito de onde tirei cada resposta." else "Baixe o Gemma 4 E4B (3,7 GB) pelo próprio app. Depois disso, nada precisa sair do aparelho.",
-            style = EmiType.bodySmall, color = c.inkDim, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        )
-        Spacer(Modifier.height(16.dp))
+        DotOrb(if (hasModel) Mood.IDLE else Mood.SLEEP, size = 120.dp)
+        Spacer(Modifier.height(28.dp))
+        Text(if (hasModel) "Pergunte sobre seus prints, arquivos e mensagens." else "Falta o modelo de linguagem.", style = EmiType.heading, color = c.ink,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        if (!hasModel) {
+            Spacer(Modifier.height(6.dp))
+            Label("Gemma 4 E4B · 3,7 GB · baixado pelo app")
+        }
+        Spacer(Modifier.height(20.dp))
         if (!hasModel) Key("Baixar modelos", onModels, kind = KeyKind.PRIMARY, glyph = Glyph.DOWNLOAD)
         else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(
@@ -166,7 +166,7 @@ private fun ChatEmpty(hasModel: Boolean, onSuggestion: (String) -> Unit, onModel
             ).forEach { s ->
                 Text(
                     s, style = EmiType.bodySmall, color = c.ink,
-                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).border(1.dp, c.line, RoundedCornerShape(12.dp)).clickable { onSuggestion(s) }.padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(c.surface).clickable { onSuggestion(s) }.padding(horizontal = 14.dp, vertical = 10.dp),
                 )
             }
         }
@@ -179,8 +179,8 @@ private fun UserBubble(text: String) {
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
         SelectionContainer {
             Text(
-                text, style = EmiType.body, color = c.keyInk,
-                modifier = Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp)).background(c.key).padding(horizontal = 14.dp, vertical = 10.dp),
+                text, style = EmiType.body, color = c.bg,
+                modifier = Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp)).background(c.ink).padding(horizontal = 14.dp, vertical = 10.dp),
             )
         }
     }
@@ -232,7 +232,7 @@ private fun ThinkingDots() {
     val t = rememberInfiniteTransition(label = "dots")
     val a by t.animateFloat(0.2f, 1f, infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "a")
     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.padding(vertical = 6.dp)) {
-        repeat(3) { i -> Box(Modifier.size(7.dp).alpha(if (i == 1) 1.2f - a else a).background(Emi.colors.orange, RoundedCornerShape(1.dp))) }
+        repeat(3) { i -> Box(Modifier.size(6.dp).alpha(if (i == 1) 1.2f - a else a).background(Emi.colors.ink, androidx.compose.foundation.shape.CircleShape)) }
     }
 }
 
@@ -240,11 +240,11 @@ private fun ThinkingDots() {
 private fun SourceChip(s: UiSource, onClick: () -> Unit) {
     val c = Emi.colors
     Row(
-        Modifier.clip(RoundedCornerShape(10.dp)).background(c.surfaceHi).border(1.dp, c.line, RoundedCornerShape(10.dp)).clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 7.dp).widthIn(max = 240.dp),
+        Modifier.clip(RoundedCornerShape(14.dp)).background(c.surface).clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp).widthIn(max = 240.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("[${s.n}]", style = EmiType.label, color = c.orange)
+        Text("${s.n}", style = EmiType.mono.copy(fontSize = androidx.compose.ui.unit.TextUnit(15f, androidx.compose.ui.unit.TextUnitType.Sp), fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), color = c.ink)
         Spacer(Modifier.width(6.dp))
         Column {
             Text(s.title, style = EmiType.bodySmall, color = c.ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -258,7 +258,7 @@ private fun WebCard(w: UiWeb) {
     val ctx = LocalContext.current
     Spacer(Modifier.height(8.dp))
     if (w.blocked != null) {
-        Banner("O DuckDuckGo pediu uma verificação anti-robô para \"${w.query}\". O Emi não tenta contornar isso.", glyph = Glyph.WARN) {
+        Banner("O DuckDuckGo pediu verificação anti-robô para \"${w.query}\". Abra no navegador.", glyph = Glyph.WARN) {
             Key("Abrir no navegador", { ctx.openUrl(w.browserUrl) }, kind = KeyKind.PRIMARY, compact = true, glyph = Glyph.WEB)
         }
     }
@@ -291,24 +291,22 @@ fun ActionCard(a: UiAction, onRun: () -> Unit, onCancel: () -> Unit, onOpenFile:
         else -> Glyph.FILES
     }
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.surface)
-            .border(1.dp, if (a.state == UiAction.STATE_WAITING) c.orange.copy(alpha = 0.7f) else c.line, RoundedCornerShape(14.dp)).padding(14.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.surface).padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            PixelIcon(glyph, tint = c.orange, size = 16.dp)
+            PixelIcon(glyph, tint = c.ink, size = 16.dp)
             Spacer(Modifier.width(10.dp))
             Text(a.title, style = EmiType.heading, color = c.ink, modifier = Modifier.weight(1f))
             when (a.state) {
-                UiAction.STATE_DONE -> Tag("feito", c.ok)
+                UiAction.STATE_DONE -> Tag("feito", strong = true)
                 UiAction.STATE_CANCELLED -> Tag("cancelado")
-                UiAction.STATE_FAILED -> Tag("falhou", c.error)
-                else -> Tag(if (a.confirm) "confirmar" else "toque", c.orange)
+                UiAction.STATE_FAILED -> Tag("falhou", color = c.error)
             }
         }
         Spacer(Modifier.height(8.dp))
         Text(a.details, style = EmiType.mono, color = c.inkDim, maxLines = 14, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         a.warning?.let { Spacer(Modifier.height(8.dp)); Banner(it) }
-        a.result?.takeIf { a.state != UiAction.STATE_WAITING && a.tool != "open_file" }?.let { Spacer(Modifier.height(6.dp)); Text(it, style = EmiType.bodySmall, color = if (a.state == UiAction.STATE_FAILED) c.error else c.ok) }
+        a.result?.takeIf { a.state != UiAction.STATE_WAITING && a.tool != "open_file" }?.let { Spacer(Modifier.height(6.dp)); Text(it, style = EmiType.bodySmall, color = if (a.state == UiAction.STATE_FAILED) c.error else c.ink) }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             when {
@@ -341,21 +339,21 @@ private fun InputBar(value: String, onChange: (String) -> Unit, busy: Boolean, w
     Column(Modifier.fillMaxWidth().background(c.bg).padding(horizontal = 12.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
             Box(
-                Modifier.weight(1f).heightIn(min = 46.dp).clip(RoundedCornerShape(23.dp)).background(c.surface).border(1.dp, c.line, RoundedCornerShape(23.dp))
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(c.surface)
+                    .padding(horizontal = 18.dp, vertical = 13.dp),
             ) {
                 if (value.isEmpty()) Text("Pergunte ou peça algo…", style = EmiType.body, color = c.inkFaint)
-                BasicTextField(value, onChange, textStyle = EmiType.body.copy(color = c.ink), cursorBrush = SolidColor(c.orange), maxLines = 6, modifier = Modifier.fillMaxWidth())
+                BasicTextField(value, onChange, textStyle = EmiType.body.copy(color = c.ink), cursorBrush = SolidColor(c.accent), maxLines = 6, modifier = Modifier.fillMaxWidth())
             }
             Spacer(Modifier.width(8.dp))
-            if (busy) RoundKey(Glyph.STOP, "Parar", onStop, kind = KeyKind.GHOST, size = 46.dp)
-            else RoundKey(Glyph.SEND, "Enviar", onSend, kind = KeyKind.PRIMARY, enabled = value.isNotBlank(), size = 46.dp)
+            if (busy) RoundKey(Glyph.STOP, "Parar", onStop, kind = KeyKind.SECONDARY, size = 48.dp)
+            else RoundKey(Glyph.SEND, "Enviar", onSend, kind = if (value.isNotBlank()) KeyKind.PRIMARY else KeyKind.GHOST, enabled = value.isNotBlank(), size = 48.dp)
         }
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Toggle("Web", web, onWeb)
             Spacer(Modifier.width(10.dp))
-            Text(if (web) "buscas podem ir ao DuckDuckGo (ficam no registro)" else "pesquisa na web desligada", style = EmiType.mono, color = c.inkFaint)
+            Text(if (web) "buscas vão ao DuckDuckGo" else "só no aparelho", style = EmiType.mono, color = c.inkFaint)
         }
     }
 }

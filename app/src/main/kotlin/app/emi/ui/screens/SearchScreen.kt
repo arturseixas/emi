@@ -128,12 +128,12 @@ fun SearchScreen(nav: NavState, openSource: (String) -> Unit) {
         ScreenHeader("BUSCA", stats)
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.weight(1f).heightIn(min = 46.dp).clip(RoundedCornerShape(23.dp)).background(c.surface).border(1.dp, c.line, RoundedCornerShape(23.dp))
+                Modifier.weight(1f).heightIn(min = 46.dp).clip(RoundedCornerShape(24.dp)).background(c.surface)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
                 if (query.isEmpty()) Text("print do pix, contrato de aluguel, praia…", style = EmiType.body, color = c.inkFaint)
                 BasicTextField(
-                    query, { query = it }, singleLine = true, textStyle = EmiType.body.copy(color = c.ink), cursorBrush = SolidColor(c.orange),
+                    query, { query = it }, singleLine = true, textStyle = EmiType.body.copy(color = c.ink), cursorBrush = SolidColor(c.accent),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { submitted = query.trim() }),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -148,8 +148,8 @@ fun SearchScreen(nav: NavState, openSource: (String) -> Unit) {
             }
         }
         if (submitted.isNotBlank() && !semantic && !loading) {
-            Banner("Busca só por palavras. Baixe o EmbeddingGemma 2 em Sistema › Modelos para buscar por significado e pelo conteúdo das fotos.", Modifier.padding(horizontal = 16.dp), glyph = Glyph.SPARK) {
-                Key("Modelos", { nav.systemSection = "models"; nav.tab = Tab.SYSTEM }, compact = true, kind = KeyKind.GHOST)
+            Banner("Só por palavras. Com o EmbeddingGemma 2, também por significado e imagem.", Modifier.padding(horizontal = 16.dp), glyph = Glyph.INFO, color = Emi.colors.inkDim) {
+                Key("Modelos", { nav.systemSection = "models"; nav.tab = Tab.SYSTEM }, compact = true, kind = KeyKind.SECONDARY)
             }
             Spacer(Modifier.height(8.dp))
         }
@@ -157,8 +157,8 @@ fun SearchScreen(nav: NavState, openSource: (String) -> Unit) {
             EmptyState(
                 if (submitted.isBlank()) Mood.SLEEP else Mood.THINK,
                 if (submitted.isBlank()) "Índice vazio" else "Nada encontrado",
-                if (submitted.isBlank()) "Ligue as fontes (fotos, prints, pastas, áudios) em Sistema › Indexação. A leitura pesada acontece com o celular carregando."
-                else "Tente outras palavras. Itens ainda na fila de indexação só aparecem depois de lidos.",
+                if (submitted.isBlank()) "Ligue as fontes em Sistema › Indexação."
+                else "Tente outras palavras. Itens na fila aparecem depois de lidos.",
                 action = if (submitted.isBlank()) ({ Key("Indexação", { nav.systemSection = "index"; nav.tab = Tab.SYSTEM }, kind = KeyKind.PRIMARY) }) else null,
             )
         }
@@ -170,7 +170,7 @@ fun SearchScreen(nav: NavState, openSource: (String) -> Unit) {
                 items(images, key = { "i" + it.item.id }) { r ->
                     Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(c.surfaceHi).clickable { selected = r }) {
                         AsyncImage(model = Uri.parse(r.item.uri), contentDescription = r.item.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                        if (r.item.status != app.emi.core.index.ItemStatus.INDEXED) Box(Modifier.align(Alignment.TopEnd).padding(4.dp)) { Tag("fila", c.warn) }
+                        if (r.item.status != app.emi.core.index.ItemStatus.INDEXED) Box(Modifier.align(Alignment.TopEnd).padding(4.dp)) { Tag("fila", strong = true) }
                     }
                 }
             }
@@ -196,8 +196,8 @@ fun SearchScreen(nav: NavState, openSource: (String) -> Unit) {
 @Composable
 private fun ResultRow(r: Row0, onClick: () -> Unit) {
     val c = Emi.colors
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.surface).border(1.dp, c.line, RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(12.dp)) {
-        PixelIcon(glyphFor(r.item.source), tint = c.orange, size = 16.dp)
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.surface).clickable(onClick = onClick).padding(12.dp)) {
+        PixelIcon(glyphFor(r.item.source), tint = c.inkDim, size = 16.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(r.item.title, style = EmiType.body, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -207,7 +207,7 @@ private fun ResultRow(r: Row0, onClick: () -> Unit) {
                 Label("${r.item.source.label} · ${fmtDate(r.item.modifiedAt)}")
                 r.chunk?.page?.let { Tag("p. $it") }
                 r.chunk?.startMs?.let { Tag(formatTimestamp(it)) }
-                if (r.item.status != app.emi.core.index.ItemStatus.INDEXED) Tag(r.item.status.id, c.warn)
+                if (r.item.status != app.emi.core.index.ItemStatus.INDEXED) Tag(r.item.status.id)
             }
         }
     }
@@ -230,7 +230,7 @@ private fun ItemDetail(r: Row0, onOpen: () -> Unit, onAsk: () -> Unit) {
         if (r.via.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                r.via.forEach { Tag(when (it) { SearchEngine.Via.TEXT_VECTOR -> "significado"; SearchEngine.Via.IMAGE_VECTOR -> "imagem"; SearchEngine.Via.KEYWORD -> "palavra" }, c.orange) }
+                r.via.forEach { Tag(when (it) { SearchEngine.Via.TEXT_VECTOR -> "significado"; SearchEngine.Via.IMAGE_VECTOR -> "imagem"; SearchEngine.Via.KEYWORD -> "palavra" }) }
             }
         }
         Spacer(Modifier.height(12.dp))

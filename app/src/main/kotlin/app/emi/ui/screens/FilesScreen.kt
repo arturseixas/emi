@@ -87,7 +87,7 @@ fun FilesScreen(nav: NavState) {
         is Editing.NoteEdit -> NoteEditor(e.id) { editing = null }
         is Editing.FileEdit -> FileEditor(e.file, g.files) { editing = null }
         null -> Column(Modifier.fillMaxSize()) {
-            ScreenHeader("ARQUIVOS", if (tab == 0) "notas locais · indexadas na hora" else "Documentos/Emi no armazenamento", trailing = {
+            ScreenHeader("ARQUIVOS", if (tab == 0) null else "Documentos/Emi", trailing = {
                 Key(if (tab == 0) "Nota" else "Arquivo", { editing = if (tab == 0) Editing.NoteEdit(null) else Editing.FileEdit(null) }, kind = KeyKind.PRIMARY, glyph = Glyph.PLUS, compact = true)
             })
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -109,14 +109,14 @@ private fun NotesList(onOpen: (Long) -> Unit) {
     LaunchedEffect(v) { notes = withContext(Dispatchers.IO) { g.notes.all() } }
     val list = notes ?: return
     if (list.isEmpty()) {
-        EmptyState(Mood.IDLE, "Nenhuma nota", "Crie aqui ou peça no chat: \"anota que a senha do wi-fi do escritório fica com a Ana\".")
+        EmptyState(Mood.IDLE, "Nenhuma nota", "Ou peça no chat: \"anota que a senha do wi-fi fica com a Ana\".")
         return
     }
     LazyColumn(contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(list, key = { it.id }) { n ->
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.surface).border(1.dp, c.line, RoundedCornerShape(12.dp)).clickable { onOpen(n.id) }.padding(14.dp)) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.surface).clickable { onOpen(n.id) }.padding(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    PixelIcon(Glyph.NOTE, tint = c.orange, size = 14.dp)
+                    PixelIcon(Glyph.NOTE, tint = c.inkDim, size = 14.dp)
                     Spacer(Modifier.width(10.dp))
                     Text(n.title.ifBlank { "Sem título" }, style = EmiType.body, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     Label(fmtDate(n.updatedAt))
@@ -159,7 +159,7 @@ private fun NoteEditor(id: Long?, onClose: () -> Unit) {
         if (close) onClose()
     }
     Column(Modifier.fillMaxSize().imePadding()) {
-        ScreenHeader(if (noteId == null) "NOVA NOTA" else "NOTA", "salva no celular e indexada", trailing = {
+        ScreenHeader(if (noteId == null) "NOVA NOTA" else "NOTA", trailing = {
             RoundKey(Glyph.CLOSE, "Fechar", onClose, kind = KeyKind.GHOST, size = 38.dp)
         })
         if (!loaded) return@Column
@@ -201,13 +201,13 @@ private fun FilesList(onOpen: (EmiFile?) -> Unit) {
     error?.let { Text("Erro ao listar: $it", color = c.error, modifier = Modifier.padding(16.dp)); return }
     val list = files ?: return
     if (list.isEmpty()) {
-        EmptyState(Mood.IDLE, "Nenhum arquivo do Emi", "Crie TXT, MD, CSV, DOCX ou PDF aqui ou pelo chat. Eles ficam em Documentos/Emi e aparecem em qualquer gerenciador de arquivos.")
+        EmptyState(Mood.IDLE, "Nenhum arquivo do Emi", "TXT, MD, CSV, DOCX ou PDF, criados aqui ou pelo chat.")
         return
     }
     LazyColumn(contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(list, key = { it.uri.toString() }) { f ->
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.surface).border(1.dp, c.line, RoundedCornerShape(12.dp)).clickable { onOpen(f) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                PixelIcon(if (f.format == FileFormat.PDF) Glyph.PDF else Glyph.FILES, tint = c.orange, size = 16.dp)
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.surface).clickable { onOpen(f) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                PixelIcon(if (f.format == FileFormat.PDF) Glyph.PDF else Glyph.FILES, tint = c.inkDim, size = 16.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(f.name, style = EmiType.body, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -285,7 +285,7 @@ private fun FileEditor(file: EmiFile?, store: FileStore, onClose: () -> Unit) {
                 )
                 Spacer(Modifier.height(12.dp))
             } else if (current!!.format == FileFormat.PDF || current!!.format == FileFormat.DOCX) {
-                Text("Ao salvar, o ${current!!.format.label} é gerado de novo a partir deste texto (a formatação original não é preservada).", style = EmiType.bodySmall, color = c.warn)
+                Text("Ao salvar, o ${current!!.format.label} é gerado de novo a partir deste texto (a formatação original não é preservada).", style = EmiType.bodySmall, color = c.inkDim)
                 Spacer(Modifier.height(10.dp))
             }
             Field(content, { content = it }, "Conteúdo", singleLine = false, minLines = 14, style = EmiType.mono)

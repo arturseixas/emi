@@ -4,13 +4,26 @@ Assistente pessoal com IA local para Android. O Emi indexa fotos, prints, PDFs, 
 
 Aparelho alvo: **Pixel 10 Pro** (Tensor G5, 16 GB). Requer Android 13 ou mais novo, processador arm64.
 
-| Chat com Markdown e fonte | Ligar fonte pelo chat | Confirmação de envio | Busca |
+| Chat com Markdown e fonte | Ligar fonte pelo chat | Tema claro | Caixa › WhatsApp (claro) |
 |---|---|---|---|
-| ![](docs/screenshots/14_chat_markdown.png) | ![](docs/screenshots/15_chat_ligar_prints.png) | ![](docs/screenshots/03_chat_confirmar_envio.png) | ![](docs/screenshots/04_busca.png) |
+| ![](docs/screenshots/14_chat_markdown.png) | ![](docs/screenshots/15_chat_ligar_prints.png) | ![](docs/screenshots/16_claro_chat.png) | ![](docs/screenshots/17_claro_whatsapp.png) |
+| **Chat vazio** | **Confirmação de envio** | **Busca** | **Sistema › Modelos** |
+| ![](docs/screenshots/01_chat_vazio.png) | ![](docs/screenshots/03_chat_confirmar_envio.png) | ![](docs/screenshots/04_busca.png) | ![](docs/screenshots/10_sistema_modelos.png) |
 
 As capturas são das telas reais do app, renderizadas nos testes (Robolectric) com dados de teste. Outras estão em [`docs/screenshots`](docs/screenshots).
 
 O que foi testado, o que não foi e o que falta: **[TESTES.md](TESTES.md)**.
+
+### Novidades da 0.2.1 (visual)
+
+Revisão da interface para tirar os vícios típicos de interface gerada por IA, usando o Nothing OS como referência:
+
+- **Cor com função.** O laranja que aparecia em tudo deu lugar a preto, branco e cinzas, com um único vermelho reservado para a ação principal (enviar) e para o que está ativo agora (gravando, gerando). Etiquetas não usam mais cores de arco-íris: estado aparece por preenchimento (branco = ligado, como nos blocos do Nothing).
+- **Tipografia.** Space Grotesk e Space Mono, comuns em telas geradas por IA, foram trocadas por Geist e Geist Mono (a família de texto do Nothing OS atual). A matriz de pontos (Doto) ficou só nos títulos de tela e números grandes. Botões e rótulos deixaram de ser maiúsculos e em negrito.
+- **Sem contornos e sem enfeite.** Cartões, campos e botões são blocos preenchidos sem borda; o fundo de grade de pontos e as linhas divisórias saíram.
+- **Sem mascote e sem ✨.** O rostinho virou um glifo de pontos que pulsa enquanto o modelo pensa; o ícone de "brilho" de IA virou ícones que dizem a função (seta de enviar, play para testar, linhas para resumir). O ícone do app segue o mesmo glifo.
+- **Textos mais curtos.** Frases de reassurance repetidas ("tudo fica no seu celular" em toda tela) e explicações longas foram cortadas; o detalhe ficou onde a decisão acontece.
+- **Tema claro.** O app segue o tema do sistema (antes era só escuro).
 
 ### Novidades da 0.2.0
 
@@ -26,7 +39,7 @@ O que foi testado, o que não foi e o que falta: **[TESTES.md](TESTES.md)**.
 
 ## 1. Instalar
 
-1. Copie [`dist/Emi-0.2.0.apk`](dist/Emi-0.2.0.apk) para o celular. SHA-256: `c9a8c57ad07669a9e68f656feedb187d2def89676529c2cc29e65a88f2ab1d59`. Se a 0.1.0 já estiver instalada, instale por cima: mesma chave, os dados e modelos baixados continuam.
+1. Copie [`dist/Emi-0.2.1.apk`](dist/Emi-0.2.1.apk) para o celular. SHA-256: `278d7f6cc593bead6cc6b67e4b36073fc56d7c66aaecc90282f5e3a57a2f9405`. Se uma versão anterior já estiver instalada, instale por cima: mesma chave, os dados e modelos baixados continuam.
 2. Abra o arquivo no app Arquivos e permita "instalar apps desconhecidos" para ele quando o Android pedir.
 3. O Play Protect pode avisar que o app não é conhecido (ele não está na Play Store). Toque em "Mais detalhes" › "Instalar mesmo assim".
 
@@ -124,6 +137,7 @@ Os lembretes do Emi usam notificação. Libere notificações e, para que toquem
 - whisper.cpp 1.9.6 compilado no app (NEON, dotprod e fp16), com modelos ggml quantizados q5_1.
 - SQLite 3.54.1 (androidx.sqlite bundled) com sqlite-vec 0.1.9 compilado no app; se a extensão não carregar, a busca vetorial cai para varredura em Kotlin.
 - Todas as bibliotecas nativas estão alinhadas a 16 KB (exigência das versões novas do Android).
+- Fontes Doto, Geist e Geist Mono (SIL OFL 1.1) embutidas no app; licenças em `app/src/main/assets/licenses`.
 
 ## 6. Estrutura do código
 
