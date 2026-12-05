@@ -63,16 +63,7 @@ class Indexer(private val context: Context, private val g: AppGraph) {
         _progress.value = _progress.value.copy(running = true, phase = "Procurando arquivos", done = 0, total = 0, current = null)
         var pending = 0
         try {
-            if (hasImagePermission() && (IndexSource.PHOTOS in s.sources || IndexSource.SCREENSHOTS in s.sources)) {
-                val all = MediaScanner.images(context)
-                val photos = all.filter { it.source == Source.PHOTO }
-                val shots = all.filter { it.source == Source.SCREENSHOT }
-                pending += sync(Source.PHOTO, if (IndexSource.PHOTOS in s.sources) photos else emptyList())
-                pending += sync(Source.SCREENSHOT, if (IndexSource.SCREENSHOTS in s.sources) shots else emptyList())
-            } else {
-                if (IndexSource.PHOTOS !in s.sources) sync(Source.PHOTO, emptyList())
-                if (IndexSource.SCREENSHOTS !in s.sources) sync(Source.SCREENSHOT, emptyList())
-            }
+            pending += scanImages(s)
             // Áudio e documentos podem vir de várias origens (MediaStore, pastas, compartilhados): sincroniza por origem.
             val audioMedia = if (hasAudioPermission() && IndexSource.AUDIO in s.sources) MediaScanner.audio(context) else emptyList()
             val fromFolders = if (IndexSource.FOLDERS in s.sources) g.folders.all().flatMap { f ->
@@ -87,6 +78,71 @@ class Indexer(private val context: Context, private val g: AppGraph) {
             _progress.value = _progress.value.copy(running = false, lastMessage = "Varredura falhou: ${t.message}")
         }
         g.index.pendingCount(Source.entries)
+    }
+
+    /** Varredura das imagens (só metadados, leve). */
+    private fun scanImages(s: app.emi.data.AppSettings): Int {
+        var pending = 0
+        if (hasImagePermission() && (IndexSource.PHOTOS in s.sources || IndexSource.SCREENSHOTS in s.sources)) {
+            val all = MediaScanner.images(context)
+            pending += sync(Source.PHOTO, if (IndexSource.PHOTOS in s.sources) all.filter { it.source == Source.PHOTO } else emptyList())
+            pending += sync(Source.SCREENSHOT, if (IndexSource.SCREENSHOTS in s.sources) all.filter { it.source == Source.SCREENSHOT } else emptyList())
+        } else {
+            if (IndexSource.PHOTOS !in s.sources) sync(Source.PHOTO, emptyList())
+            if (IndexSource.SCREENSHOTS !in s.sources) sync(Source.SCREENSHOT, emptyList())
+        }
+        lastImageScan = System.currentTimeMillis()
+        return pending
+    }
+
+    @Volatile private var lastImageScan = 0L
+
+    /** Força a próxima busca a varrer as imagens de novo (ex.: fonte acabou de ser ligada). */
+    fun invalidateImageScan() { lastImageScan = 0L }
+
+    data class Freshness(val readNow: Int, val pending: Int, val sourcesOff: List<String>, val noPermission: Boolean, val busyIndexing: Boolean)
+
+    /**
+     * Antes de responder uma busca: atualiza a lista de imagens (só metadados) e lê na hora (OCR)
+     * as imagens mais recentes ainda não lidas das fontes pedidas, no máximo [maxRead] e por poucos
+     * segundos. Assim um print novo já responde; a leitura completa continua só com o carregador.
+     */
+    suspend fun freshen(sources: Set<Source>, maxRead: Int = 12, budgetMs: Long = 9_000): Freshness {
+        val s = g.settings.current()
+        val wantImages = sources.filter { it.isImage }
+        val off = buildList {
+            if (Source.SCREENSHOT in sources && IndexSource.SCREENSHOTS !in s.sources) add("Prints")
+            if (Source.PHOTO in sources && IndexSource.PHOTOS !in s.sources) add("Fotos")
+            if (Source.AUDIO in sources && IndexSource.AUDIO !in s.sources) add("Gravações de áudio")
+            if ((Source.PDF in sources || Source.DOCUMENT in sources) && IndexSource.FOLDERS !in s.sources) add("Pastas escolhidas")
+        }
+        val noPermission = wantImages.isNotEmpty() && !hasImagePermission()
+        var read = 0
+        var busy = false
+        if (wantImages.isNotEmpty() && !noPermission && s.quickRead) {
+            if (!mutex.tryLock()) busy = true // indexação pesada rodando agora: ela já lê os mais recentes primeiro
+            else try {
+                if (System.currentTimeMillis() - lastImageScan > 60_000) runCatching { scanImages(s) }.onFailure { Log.w(TAG, "varredura rápida falhou", it) }
+                val t0 = System.currentTimeMillis()
+                for (item in g.index.pending(wantImages, maxRead)) {
+                    if (System.currentTimeMillis() - t0 > budgetMs) break
+                    try {
+                        g.index.replaceChunks(item.id, imageChunks(item, Uri.parse(item.uri)))
+                        g.index.markIndexed(item.id)
+                        read++
+                    } catch (e: SecurityException) {
+                        g.index.markFailed(item.id, "Sem permissão de leitura: ${e.message}")
+                    } catch (t: Throwable) {
+                        Log.w(TAG, "leitura rápida falhou: ${item.title}", t)
+                        g.index.markFailed(item.id, t.message?.take(300) ?: t.javaClass.simpleName)
+                    }
+                }
+            } finally {
+                mutex.unlock()
+            }
+            if (read > 0) IndexScheduler.heavyNow(context) // vetores desses itens: com o carregador
+        }
+        return Freshness(read, g.index.pendingCount(sources), off, noPermission, busy)
     }
 
     private fun isScannedUri(uri: String) = uri.startsWith("content://media/") || uri.contains("/tree/")

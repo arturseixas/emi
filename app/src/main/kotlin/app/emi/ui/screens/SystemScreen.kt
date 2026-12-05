@@ -457,6 +457,11 @@ private fun IndexSection(st: AppSettings) {
                 }, kind = KeyKind.PRIMARY, glyph = Glyph.DOWNLOAD, compact = true)
             }
             if (toEmbed > 0) { Spacer(Modifier.height(6.dp)); Label("${fmtCount(toEmbed)} trechos/imagens aguardando vetores") }
+            Spacer(Modifier.height(8.dp))
+            SwitchRow(
+                "Leitura rápida ao perguntar", "Quando você pergunta sobre prints ou fotos, o Emi lê na hora até 12 imagens recentes ainda não lidas, mesmo fora da tomada. O resto espera o carregador.",
+                st.quickRead, { scope.launch { g.settings.setQuickRead(it) } },
+            )
             Spacer(Modifier.height(6.dp))
             Label(if (g.db.vectorsEnabled) "Vetores: sqlite-vec" else "Vetores: varredura em memória (sqlite-vec indisponível)")
         }
@@ -621,8 +626,8 @@ private fun PermsSection(st: AppSettings) {
         PermRow("Alarmes exatos", "Lembretes na hora certa", g.actions.canExact()) { ctx.safeStart(g.actions.exactAlarmSettings()) }
         PermRow("Fotos e vídeos", "Indexar fotos e prints", g.indexer.hasImagePermission()) { ctx.openAppSettings() }
         PermRow("Músicas e áudio", "Indexar gravações", g.indexer.hasAudioPermission()) { ctx.openAppSettings() }
-        PermRow("Acesso às notificações", "Ler mensagens recebidas do WhatsApp" + if (st.whatsappCapture) "" else " (captura desligada na Caixa)", WaBridge.listenerEnabled(ctx)) {
-            ctx.safeStart(WaBridge.listenerSettingsIntent(ctx))
+        PermRow("Acesso às notificações", "Ler mensagens recebidas do WhatsApp" + if (st.whatsappCapture) "" else " (captura pausada na Caixa)", WaBridge.listenerEnabled(ctx)) {
+            runCatching { WaBridge.openListenerSettings(ctx) }
         }
         Spacer(Modifier.height(8.dp))
         Key("Ajustes do app no Android", { ctx.openAppSettings() }, kind = KeyKind.GHOST, glyph = Glyph.OPEN, compact = true)

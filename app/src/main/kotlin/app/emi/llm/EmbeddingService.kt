@@ -88,26 +88,49 @@ class EmbeddingService(private val context: Context, private val models: ModelMa
     suspend fun currentModelId(): String? = selectedSpec()?.id
 
     override suspend fun embedTexts(inputs: List<EmbedInput>, task: EmbedTask): List<FloatArray> = mutex.withLock {
-        withContext(Dispatchers.IO) {
-            val e = engine()
-            val opts = EmbeddingOptions(true, null, dimension, null)
-            inputs.map { input ->
-                val text = task.format(input.text.take(MAX_CHARS), input.title)
-                normalize(e.computeEmbedding(listOf(InputData.Text(text)), opts).embedding)
+        try {
+            withContext(Dispatchers.IO) {
+                val e = engine()
+                val opts = EmbeddingOptions(true, null, dimension, null)
+                inputs.map { input ->
+                    val text = task.format(input.text.take(MAX_CHARS), input.title)
+                    normalize(e.computeEmbedding(listOf(InputData.Text(text)), opts).embedding)
+                }
             }
+        } finally {
+            if (releaseRequested) closeNow()
         }
     }
 
     override suspend fun embedImage(encodedImage: ByteArray): FloatArray = mutex.withLock {
-        withContext(Dispatchers.IO) {
-            val e = engine()
-            normalize(e.computeEmbedding(listOf(InputData.Image(encodedImage)), EmbeddingOptions(true, null, dimension, 70)).embedding)
+        try {
+            withContext(Dispatchers.IO) {
+                val e = engine()
+                normalize(e.computeEmbedding(listOf(InputData.Image(encodedImage)), EmbeddingOptions(true, null, dimension, 70)).embedding)
+            }
+        } finally {
+            if (releaseRequested) closeNow()
         }
     }
 
     suspend fun embedQuery(text: String): FloatArray? = runCatching { embedTexts(listOf(EmbedInput(text)), EmbedTask.QUERY).first() }.getOrNull()
 
+    @Volatile private var releaseRequested = false
+
+    /**
+     * Libera a memória do modelo. Se um vetor estiver sendo calculado agora (ex.: busca do chat
+     * enquanto o indexador termina), a liberação acontece logo depois, nunca no meio do cálculo.
+     */
     fun release() {
+        if (mutex.tryLock()) {
+            try { closeNow() } finally { mutex.unlock() }
+        } else {
+            releaseRequested = true
+        }
+    }
+
+    private fun closeNow() {
+        releaseRequested = false
         engine?.runCatching { close() }
         engine = null
         loadedId = null

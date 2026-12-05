@@ -113,7 +113,11 @@ class ModelManager(private val context: Context) {
     }
 
     fun storageUsed(): Long = dir.listFiles()?.sumOf { it.length() } ?: 0L
-    fun freeSpace(): Long = dir.usableSpace
+    /** Espaço que o Android consegue liberar para o app (inclui caches que ele pode limpar). */
+    fun freeSpace(): Long = runCatching {
+        val sm = context.getSystemService(android.os.storage.StorageManager::class.java)
+        sm.getAllocatableBytes(sm.getUuidForPath(dir))
+    }.getOrElse { dir.usableSpace }
 
     /** Importa um arquivo .litertlm/.bin já baixado (ex.: pelo navegador), conferindo o SHA-256. */
     suspend fun import(uri: Uri, onProgress: (Float) -> Unit): Result<ModelSpec> = withContext(Dispatchers.IO) {

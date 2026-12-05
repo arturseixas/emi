@@ -4,19 +4,29 @@ Assistente pessoal com IA local para Android. O Emi indexa fotos, prints, PDFs, 
 
 Aparelho alvo: **Pixel 10 Pro** (Tensor G5, 16 GB). Requer Android 13 ou mais novo, processador arm64.
 
-| Chat com fontes | Confirmação de envio | Busca | Modelos |
+| Chat com Markdown e fonte | Ligar fonte pelo chat | Confirmação de envio | Busca |
 |---|---|---|---|
-| ![](docs/screenshots/02_chat_fontes_cartao.png) | ![](docs/screenshots/03_chat_confirmar_envio.png) | ![](docs/screenshots/04_busca.png) | ![](docs/screenshots/10_sistema_modelos.png) |
+| ![](docs/screenshots/14_chat_markdown.png) | ![](docs/screenshots/15_chat_ligar_prints.png) | ![](docs/screenshots/03_chat_confirmar_envio.png) | ![](docs/screenshots/04_busca.png) |
 
 As capturas são das telas reais do app, renderizadas nos testes (Robolectric) com dados de teste. Outras estão em [`docs/screenshots`](docs/screenshots).
 
 O que foi testado, o que não foi e o que falta: **[TESTES.md](TESTES.md)**.
 
+### Novidades da 0.2.0
+
+- **Markdown no chat**: negrito, itálico, listas, títulos, citações, tabelas, código e links aparecem formatados (sem `**` e `*` soltos). Só ficam as citações [n] que têm fonte de verdade; tocar nelas abre a fonte.
+- **O app busca antes de o modelo responder.** Antes, o modelo decidia sozinho se ia procurar e muitas vezes não procurava. Agora o Emi identifica o tipo do pedido (arquivos e prints, WhatsApp, email ou conversa), faz a busca e entrega ao modelo os resultados numerados e o que não deu para ver (fonte desligada, sem permissão, itens ainda não lidos).
+- **Pedidos como "último Pix nos meus prints" e "print do Instagram"** são entendidos: tipo de fonte, "último/mais recente", períodos ("ontem", "semana passada", "em março"), variações de palavras ("enviei", "comprovantes") e o app do print (palavras típicas do Instagram, WhatsApp, Nubank, iFood…).
+- **Leitura rápida ao perguntar**: se a pergunta é sobre prints ou fotos, o Emi lê na hora (OCR) até 12 imagens recentes que ainda não tinham sido lidas. Pode ser desligado em Sistema › Indexação.
+- **WhatsApp**: com o acesso às notificações liberado, a captura já começa ligada e as mensagens que estão na barra de notificações entram na hora. Perguntas como "qual foi a última mensagem que me mandaram?" ou "o que minha mãe falou?" leem as mensagens guardadas, da mais recente para a mais antiga. Se falta algo, o Emi diz exatamente o quê.
+- **Cartões que resolvem**: se a fonte está desligada ou falta permissão, o chat mostra "Ligar Prints" (pede a permissão na hora e refaz a pergunta) ou "Liberar acesso às notificações".
+- Correções: o modelo não diz mais "não tenho acesso"; o contexto respeita o limite de cada modelo (4096 tokens no NPU); a resposta parcial fica salva quando você interrompe; resumos da Caixa e o chat não brigam mais pelo modelo; o aviso "sem modelo" some depois do download; espaço livre para downloads calculado como o Android calcula.
+
 ---
 
 ## 1. Instalar
 
-1. Copie [`dist/Emi-0.1.0.apk`](dist/Emi-0.1.0.apk) para o celular. SHA-256: `89c3fe1dda6f25474dc1e946641d72b22cf7351726974344914c70187b55133d`.
+1. Copie [`dist/Emi-0.2.0.apk`](dist/Emi-0.2.0.apk) para o celular. SHA-256: `c9a8c57ad07669a9e68f656feedb187d2def89676529c2cc29e65a88f2ab1d59`. Se a 0.1.0 já estiver instalada, instale por cima: mesma chave, os dados e modelos baixados continuam.
 2. Abra o arquivo no app Arquivos e permita "instalar apps desconhecidos" para ele quando o Android pedir.
 3. O Play Protect pode avisar que o app não é conhecido (ele não está na Play Store). Toque em "Mais detalhes" › "Instalar mesmo assim".
 
@@ -42,6 +52,8 @@ Os modelos são baixados **dentro do app**, direto do Hugging Face, de um commit
 
 Para o pacote recomendado completo são cerca de 4,1 GB. Se você já tiver um desses arquivos, use "Importar arquivo": o nome e o hash precisam bater com o catálogo.
 
+O arquivo para NPU tem o contexto fixado na compilação (4096 tokens): com ele o Emi manda menos fontes e menos histórico por pergunta. Com o E4B/E2B na GPU ou CPU o contexto é de 8192 tokens.
+
 Em **Processador** você escolhe Auto, NPU, GPU ou CPU. No Auto, arquivos compilados para o Tensor G5 usam o NPU; os demais tentam a GPU e caem para a CPU se a GPU falhar. O botão **Testar modelo** carrega o modelo, gera uma frase e mostra em qual processador rodou e quanto tempo levou.
 
 ### 2.2 Indexação (Sistema › Indexação)
@@ -53,6 +65,10 @@ Ligue as fontes que quiser indexar:
 - **Pastas escolhidas**: abre o seletor de pastas do Android. PDFs, DOCX, TXT, MD, CSV e áudios dessas pastas entram no índice.
 
 A varredura (achar arquivos novos) é leve e roda na hora. A leitura pesada (OCR, PDFs, transcrição e vetores) **só roda com o celular carregando**. "Ler pendentes" agenda essa leitura, que começa quando você ligar o carregador. A cada 6 horas, carregando, o Emi procura arquivos novos sozinho.
+
+**Leitura rápida ao perguntar** (ligada por padrão): quando você pergunta sobre prints ou fotos, o Emi lê na hora até 12 imagens recentes ainda não lidas (no máximo ~9 s), mesmo fora da tomada, para responder sobre o print que você acabou de tirar. O resto continua esperando o carregador. Desligue se preferir que nada seja lido fora da tomada.
+
+Se você perguntar sobre uma fonte desligada, o chat mostra um cartão para ligá-la: a permissão é pedida nesse toque e a pergunta é refeita.
 
 Desligar uma fonte tira os itens dela do índice na próxima varredura. Nada é apagado do celular.
 
@@ -66,7 +82,8 @@ A senha é digitada só nessa tela e fica cifrada com uma chave do Android Keyst
 
 ### 2.4 WhatsApp (Caixa › WhatsApp)
 
-- **Guardar mensagens das notificações**: ligue a opção e libere o "Acesso a notificações" para o Emi quando o Android abrir o ajuste. Só o texto das notificações do WhatsApp é guardado, no celular.
+- **Guardar mensagens das notificações**: toque em "Liberar acesso" e ative o Emi no "Acesso a notificações" do Android. Liberar o acesso já liga a captura (a chave serve para pausar). Só o texto das notificações do WhatsApp é guardado, no celular. As notificações que já estão na barra entram assim que o acesso é liberado.
+- O WhatsApp só mostra notificação quando ele está fechado e a conversa não está silenciada; o que você lê com o WhatsApp aberto não passa pelo Emi. Para o histórico, use a importação.
 - **Importar conversa exportada**: no WhatsApp, abra a conversa › ⋮ › Mais › Exportar conversa › Sem mídia, e escolha o Emi (ou salve o arquivo e use "Importar .txt ou .zip").
 
 ### 2.5 Lembretes (Caixa › Lembretes)
@@ -75,7 +92,7 @@ Os lembretes do Emi usam notificação. Libere notificações e, para que toquem
 
 ## 3. Como usar
 
-- **Emi (chat)**: pergunte em linguagem natural ("quanto foi o pix da imobiliária?", "o que ficou combinado na reunião de terça?"). A resposta cita as fontes como [1], [2]; toque na fonte para abrir o arquivo, a nota, o email ou a conversa. Peça tarefas: "crie um PDF com...", "anota que...", "me lembra amanhã às 9h de...", "marca dentista sexta 14h", "responde o email do João dizendo que aceito", "sugere uma resposta pra minha mãe no WhatsApp".
+- **Emi (chat)**: pergunte em linguagem natural ("quanto foi o pix da imobiliária?", "qual o valor do último Pix nos meus prints?", "me mostra o último print do Instagram", "qual foi a última mensagem que me mandaram?", "o que minha mãe falou ontem?", "o que ficou combinado na reunião de terça?"). Antes de responder, o Emi busca no lugar certo e mostra o que fez ("› Buscou no celular: prints, mais recentes primeiro, com \"pix\""). A resposta cita as fontes como [1], [2]; toque na fonte para abrir o arquivo, a nota, o email ou a conversa. Peça tarefas: "crie um PDF com...", "anota que...", "me lembra amanhã às 9h de...", "marca dentista sexta 14h", "responde o email do João dizendo que aceito", "sugere uma resposta pra minha mãe no WhatsApp".
 - **WEB**: o botão no chat libera a pesquisa no DuckDuckGo naquela conversa. Sem ele, nada vai para a internet.
 - **Busca**: procura no índice por palavras e, com o EmbeddingGemma 2, por significado e pelo conteúdo visual das fotos. Filtros por tipo.
 - **Arquivos**: notas locais e arquivos TXT, MD, CSV, DOCX e PDF criados pelo Emi em `Documentos/Emi`.
@@ -91,8 +108,8 @@ Os lembretes do Emi usam notificação. Libere notificações e, para que toquem
 | Enviar, apagar ou sobrescrever exige confirmação | Email, apagar arquivo/nota/conversa e sobrescrever arquivo só acontecem depois de um diálogo de confirmação com o conteúdo. O modelo só consegue propor um cartão; quem executa é o seu toque. |
 | Texto de emails, mensagens, sites e arquivos é dado | Todo conteúdo externo vai ao modelo dentro de delimitadores de dados, com tokens de controle removidos e marcação de frases que parecem instruções. O prompt do sistema proíbe obedecer o que está dentro. Ações propostas depois de ler conteúdo externo mostram um aviso; destinatários de email que só apareceram em conteúdo externo são destacados; abrir app nessa situação vira cartão em vez de abrir direto. |
 | Senhas cifradas com chave do Keystore | AES-GCM com chave AES-256 gerada no Android Keystore (não exportável). A senha nunca está no código, nos logs nem no chat. |
-| Indexação pesada só carregando | O trabalho pesado do WorkManager exige carregador e armazenamento disponível. |
-| Permissão pedida quando a função for usada | Fotos, áudio, notificações, acesso a notificações, alarmes exatos e pastas são pedidos no momento em que você liga a função. |
+| Indexação pesada só carregando | O trabalho pesado do WorkManager exige carregador e armazenamento disponível. Exceção que você controla: a "Leitura rápida ao perguntar" lê até 12 imagens recentes na hora da pergunta (Sistema › Indexação, pode desligar). |
+| Permissão pedida quando a função for usada | Fotos, áudio, notificações, acesso a notificações, alarmes exatos e pastas são pedidos no momento em que você liga a função, inclusive pelo cartão do chat ("Ligar Prints", "Liberar acesso"). |
 | WhatsApp sem API não oficial nem resposta automática | O Emi lê só notificações (com sua permissão) e exportações. Para responder, abre o WhatsApp com o texto pronto (link oficial wa.me quando há telefone; senão abre a conversa com o texto copiado ou a folha de compartilhar). O envio é sempre o seu toque no botão Enviar do WhatsApp. |
 | Pesquisa na web: cache, limite, sem contornar bloqueio | Versão HTML do DuckDuckGo (Lite como reserva se a rede falhar), parser isolado no módulo `websearch` com testes. Cache de 6 h para buscas e 24 h para páginas; no mínimo 4 s entre buscas e no máximo 30 por hora. Se vier CAPTCHA ou bloqueio, o Emi não tenta de novo: avisa e oferece abrir a busca no navegador. |
 | Leitura de email não marca como lido | A pasta é aberta em modo somente leitura (EXAMINE) e o corpo é baixado com BODY.PEEK. Há teste automatizado que verifica isso. |
@@ -112,7 +129,8 @@ Os lembretes do Emi usam notificação. Libere notificações e, para que toquem
 
 ```
 websearch/  Cliente e parser do DuckDuckGo HTML, leitor de páginas, cache e limitador (JVM puro, com testes)
-core/       Banco e esquema, índice e busca híbrida (FTS5 + vetores), políticas do agente, conteúdo não confiável,
+core/       Banco e esquema, índice e busca híbrida (FTS5 + vetores), leitor de pedidos (QueryParser) e roteador de
+            intenção, Markdown, políticas do agente, conteúdo não confiável,
             cliente Gmail IMAP/SMTP, parser do WhatsApp, DOCX, CSV, chunker, áudio PCM (JVM puro, com testes)
 app/        App Android: UI em Compose, LiteRT-LM, EmbeddingGemma, Whisper (JNI), OCR, extratores, indexador,
             WorkManager, gerenciador de modelos, arquivos, email, WhatsApp, ações e testes Robolectric

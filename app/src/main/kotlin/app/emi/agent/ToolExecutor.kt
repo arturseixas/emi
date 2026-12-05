@@ -9,7 +9,11 @@ import app.emi.core.agent.ToolCall
 import app.emi.core.agent.ToolCatalog
 import app.emi.core.agent.UntrustedContent
 import app.emi.core.audio.formatTimestamp
-import app.emi.core.index.SearchEngine
+import app.emi.core.index.ChunkKind
+import app.emi.core.index.ItemStatus
+import app.emi.core.index.LocalQuery
+import app.emi.core.index.QueryParser
+import app.emi.data.IndexSource
 import app.emi.core.index.Source
 import app.emi.core.time.DateParsing
 import app.emi.files.FileFormat
@@ -21,7 +25,7 @@ import java.time.ZoneId
 import java.util.UUID
 
 /** Estado de um turno do chat: fontes numeradas, cartões de ação e o rastreio de conteúdo externo. */
-class TurnCtx(val web: Boolean, val taint: TaintTracker, var nextN: Int = 1) {
+class TurnCtx(val web: Boolean, val taint: TaintTracker, var nextN: Int = 1, val maxCharsPerSource: Int = 1500, val maxSources: Int = 5, val question: String = "") {
     val sources = mutableListOf<UiSource>()
     val actions = mutableListOf<UiAction>()
     val trace = mutableListOf<String>()
@@ -69,23 +73,10 @@ class ToolExecutor(private val g: AppGraph) {
 
     // ---------- Busca local ----------
 
-    suspend fun retrieve(query: String, ctx: TurnCtx, limit: Int, sources: Set<Source> = Source.entries.toSet(), maxDistance: Double = SearchEngine.MAX_COSINE_DISTANCE): List<SourceRef> {
-        val vec = if (g.embedder.available()) g.embedder.embedQuery(query) else null
-        val hits = g.search.search(query, vec, sources, limit = limit, maxDistance = maxDistance)
-        return hits.map { h ->
-            val n = ctx.nextN++
-            val chunks = g.index.chunks(h.item.id)
-            val text = buildString {
-                if (h.item.source.isImage) chunks.firstOrNull { it.kind == app.emi.core.index.ChunkKind.META }?.let { append(it.text).append('\n') }
-                append(h.chunk?.text ?: chunks.firstOrNull()?.text.orEmpty())
-            }.take(1500)
-            val location = h.chunk?.page?.let { "página $it" } ?: h.chunk?.startMs?.let { formatTimestamp(it) }
-            val kind = untrustedKind(h.item.source)
-            ctx.taint.onExternal("${h.item.source.label}: ${h.item.title}", text)
-            ctx.sources += UiSource(n, h.item.id, h.item.title, h.item.source.label, h.item.uri, location, h.snippet)
-            SourceRef(n, h.item.id, h.item.title, h.item.source.label, h.item.uri, text, location, kind)
-        }
-    }
+    /** Resultado de uma busca feita pelo app: fontes numeradas e avisos (o que falta ler, o que está desligado). */
+    data class Found(val refs: List<SourceRef>, val notes: List<String>)
+
+    private val dateFmt = java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.forLanguageTag("pt-BR"))
 
     private fun untrustedKind(s: Source) = when (s) {
         Source.PHOTO, Source.SCREENSHOT -> UntrustedContent.Kind.OCR
@@ -95,13 +86,138 @@ class ToolExecutor(private val g: AppGraph) {
         else -> UntrustedContent.Kind.FILE
     }
 
+    /**
+     * Busca local a partir do pedido interpretado: lê na hora as imagens novas (se pedido de
+     * prints/fotos), busca com filtros de fonte/período/termos e devolve fontes numeradas.
+     */
+    suspend fun localSearch(q: LocalQuery, ctx: TurnCtx, limit: Int = 5): Found {
+        val fresh = g.indexer.freshen(q.effectiveSources)
+        if (fresh.readNow > 0) ctx.trace += "Leu agora ${fresh.readNow} imagem(ns) recente(s)"
+        val vec = if (!q.listOnly && g.embedder.available()) g.embedder.embedQuery(q.raw) else null
+        val hits = g.search.find(q, vec, limit)
+        val refs = hits.map { h ->
+            val n = ctx.nextN++
+            val chunks = g.index.chunks(h.item.id)
+            val body = buildString {
+                append("Data: ").append(dateFmt.format(java.util.Date(h.item.createdAt))).append('\n')
+                if (h.item.source.isImage) chunks.firstOrNull { it.kind == ChunkKind.META }?.let { append(it.text).append('\n') }
+                val main = h.chunk?.takeIf { it.kind != ChunkKind.META }?.text ?: chunks.firstOrNull { it.kind != ChunkKind.META }?.text
+                if (main != null) append(main) else if (h.item.status == ItemStatus.PENDING) append("(ainda não lido: o conteúdo será lido com o celular carregando)")
+            }
+            val location = h.chunk?.page?.let { "página $it" } ?: h.chunk?.startMs?.let { formatTimestamp(it) }
+            ctx.taint.onExternal("${h.item.source.label}: ${h.item.title}", body)
+            ctx.sources += UiSource(n, h.item.id, h.item.title, h.item.source.label, h.item.uri, location ?: dateFmt.format(java.util.Date(h.item.createdAt)), h.snippet)
+            SourceRef(n, h.item.id, h.item.title, h.item.source.label, h.item.uri, body.take(ctx.maxCharsPerSource), location, untrustedKind(h.item.source))
+        }
+        val notes = buildList {
+            q.describe().takeIf { it.isNotBlank() }?.let { add("Busca feita: $it.") }
+            if (q.newestFirst || q.listOnly) add("Fontes em ordem da mais recente para a mais antiga.")
+            if (fresh.sourcesOff.isNotEmpty()) add("Fontes desligadas pelo usuário em Sistema › Indexação: ${fresh.sourcesOff.joinToString()}.")
+            if (fresh.noPermission) add("O app não tem permissão de acesso às fotos (Sistema › Permissões).")
+            if (fresh.pending > 0) add("${fresh.pending} itens dessas fontes ainda não foram lidos (OCR/transcrição); a leitura completa roda com o celular carregando.")
+            if (fresh.busyIndexing) add("A indexação está rodando agora; tente de novo em alguns minutos para resultados mais completos.")
+            if (hits.isEmpty()) add("Nada encontrado com esses critérios.")
+        }
+        offerSourceFix(q, fresh, ctx)
+        ctx.trace += "Buscou no celular: ${q.describe().ifBlank { "\"${q.raw}\"" }} (${refs.size})"
+        return Found(refs, notes)
+    }
+
+    /**
+     * Fonte desligada ou sem permissão: em vez de só avisar, o chat mostra um cartão que liga a
+     * fonte e pede a permissão na hora (a permissão é pedida quando a função é usada).
+     */
+    private fun offerSourceFix(q: LocalQuery, fresh: app.emi.index.Indexer.Freshness, ctx: TurnCtx) {
+        if (ctx.actions.any { it.tool == "enable_source" }) return
+        val off = fresh.sourcesOff.mapNotNull { label -> IndexSource.entries.firstOrNull { it.label == label } }.filter { it != IndexSource.FOLDERS }
+        val imageWanted = q.effectiveSources.mapNotNull { if (it == Source.PHOTO) IndexSource.PHOTOS else if (it == Source.SCREENSHOT) IndexSource.SCREENSHOTS else null }
+        val enable = (off + if (fresh.noPermission) imageWanted else emptyList()).distinct()
+        if (enable.isEmpty()) return
+        val needImage = enable.any { it == IndexSource.PHOTOS || it == IndexSource.SCREENSHOTS } && !g.indexer.hasImagePermission()
+        val needAudio = IndexSource.AUDIO in enable && !g.indexer.hasAudioPermission()
+        val names = enable.joinToString(" e ") { it.label }
+        val title = if (off.isEmpty()) "Permitir acesso às fotos" else "Ligar $names"
+        val details = buildString {
+            if (off.isNotEmpty()) append(off.joinToString(" e ") { it.label }).append(if (off.size > 1) " estão desligadas" else " está desligado").append(" em Sistema › Indexação.\n")
+            val perms = listOfNotNull("fotos".takeIf { needImage }, "áudios".takeIf { needAudio })
+            if (perms.isNotEmpty()) append("O Android vai pedir acesso a ${perms.joinToString(" e ")}.\n")
+            append("Tudo é lido no celular. Depois eu busco de novo.")
+        }
+        val ask = ctx.question.ifBlank { q.raw }
+        ctx.actions += UiAction(UUID.randomUUID().toString(), "enable_source", json(mapOf("sources" to enable.joinToString(",") { it.key }, "ask" to ask)), title, details, false, "Ligar e buscar de novo")
+    }
+
     private suspend fun searchLocal(call: ToolCall, ctx: TurnCtx): String {
-        val q = call.str("query") ?: return "Faltou o parâmetro query."
+        val text = call.str("query") ?: return "Faltou o parâmetro query."
         val src = call.str("source")?.takeIf { it != "any" }?.let { id -> Source.entries.firstOrNull { it.id == id } }
-        val refs = retrieve(q, ctx, 5, if (src != null) setOf(src) else Source.entries.toSet())
-        ctx.trace += "Buscou no celular: \"$q\" (${refs.size})"
-        if (refs.isEmpty()) return "Nada encontrado no índice local para \"$q\"."
-        return PromptBuilder.toolResult("Resultados do índice local para \"$q\":", refs)
+        val q = QueryParser.parse(text, java.time.ZonedDateTime.now(zone), if (src != null) setOf(src) else emptySet())
+        val r = localSearch(q, ctx, ctx.maxSources)
+        val notes = r.notes.joinToString("\n")
+        if (r.refs.isEmpty()) return "Nada encontrado no índice local para \"$text\".\n$notes"
+        return PromptBuilder.toolResult("Resultados do índice local para \"$text\" (cite pelo número):\n$notes", r.refs)
+    }
+
+    /**
+     * Mensagens do WhatsApp guardadas no celular, com diagnóstico quando não há nada (acesso às
+     * notificações desligado, captura pausada, conversa não encontrada).
+     */
+    suspend fun whatsAppContext(chatHint: String?, mention: String?, q: LocalQuery?, ctx: TurnCtx, perChat: Int = 12, maxChats: Int = 4): Found {
+        val notes = mutableListOf<String>()
+        val listener = app.emi.whatsapp.WaBridge.listenerEnabled(g.context)
+        val capture = g.settings.current().whatsappCapture
+        if (!listener) notes += "O acesso às notificações do Android não está liberado para o Emi, então mensagens novas do WhatsApp não chegam. O usuário libera tocando em Liberar acesso (cartão abaixo) ou em Caixa › WhatsApp."
+        else if (!capture) notes += "A captura de mensagens do WhatsApp está pausada pelo usuário; o cartão abaixo retoma."
+        if ((!listener || !capture) && ctx.actions.none { it.tool == "whatsapp_access" }) {
+            ctx.actions += if (!listener) UiAction(
+                UUID.randomUUID().toString(), "whatsapp_access", "listener", "Liberar acesso às notificações",
+                "O Android abre a tela de acesso às notificações: ative o Emi e volte. As mensagens do WhatsApp que já estão na barra entram na hora; nada é respondido automaticamente.",
+                false, "Abrir ajuste do Android",
+            ) else UiAction(
+                UUID.randomUUID().toString(), "whatsapp_access", "resume", "Retomar captura do WhatsApp",
+                "Volta a guardar no celular o texto das notificações do WhatsApp.", false, "Retomar",
+            )
+        }
+        val chats = g.whatsapp.chats()
+        if (chats.isEmpty()) {
+            notes += "Nenhuma mensagem do WhatsApp guardada ainda. Entram as que chegam por notificação depois que o acesso foi liberado (com o WhatsApp fechado) e as conversas importadas em Caixa › WhatsApp."
+            ctx.trace += "WhatsApp: nada guardado ainda"
+            return Found(emptyList(), notes)
+        }
+        val names = chats.map { it.chat }
+        val chat = chatHint ?: mention?.let { g.whatsapp.findChat(it) ?: app.emi.core.agent.WaChatMatcher.match(it, names) }
+        val kin = mention?.let { app.emi.core.agent.WaChatMatcher.kinship(it) }
+        if (chat == null && (kin != null || (mention != null && q == null))) {
+            notes += "Não encontrei conversa para \"${kin ?: mention}\". Conversas guardadas: ${names.take(15).joinToString()}. Pergunte ao usuário qual é."
+            ctx.trace += "WhatsApp: conversa \"${kin ?: mention}\" não encontrada"
+            return Found(emptyList(), notes)
+        }
+        val from = q?.from
+        val until = q?.until
+        val terms = q?.terms.orEmpty().filter { it.length > 2 }.map { QueryParser.stem(it) }
+        var msgs = g.whatsapp.query(chat, from, until, terms, perChat * maxChats)
+        if (msgs.isEmpty() && terms.isNotEmpty()) msgs = g.whatsapp.query(chat, from, until, emptyList(), perChat * maxChats)
+        q?.periodLabel?.let { notes += "Período: $it." }
+        if (msgs.isEmpty()) {
+            notes += if (chat != null) "Nenhuma mensagem de \"$chat\" nesse período." else "Nenhuma mensagem nesse período."
+            ctx.trace += "WhatsApp: nenhuma mensagem${chat?.let { " de $it" }.orEmpty()}"
+            return Found(emptyList(), notes)
+        }
+        val fmt = java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.ROOT)
+        val groups = msgs.groupBy { it.chat }.entries.sortedByDescending { e -> e.value.maxOf { it.ts } }.take(maxChats)
+        val refs = groups.map { (name, list) ->
+            val n = ctx.nextN++
+            val newest = list.sortedByDescending { it.ts }.take(perChat)
+            val body = buildString {
+                append("Conversa: ").append(name).append(" · mensagem mais recente em ").append(fmt.format(java.util.Date(newest.first().ts))).append('\n')
+                newest.forEach { m -> append(fmt.format(java.util.Date(m.ts))).append(' ').append(m.sender).append(": ").append(m.text.replace('\n', ' ')).append('\n') }
+            }
+            ctx.taint.onExternal("whatsapp $name", body)
+            ctx.sources += UiSource(n, null, "WhatsApp · $name", "WhatsApp", app.emi.index.Indexer.waUri(name), fmt.format(java.util.Date(newest.first().ts)), newest.first().text.take(160))
+            SourceRef(n, null, name, "WhatsApp", app.emi.index.Indexer.waUri(name), body.take(ctx.maxCharsPerSource), null, UntrustedContent.Kind.WHATSAPP)
+        }
+        notes += "Mensagens em ordem da mais recente para a mais antiga; a primeira conversa é a que recebeu mensagem por último."
+        ctx.trace += "Leu mensagens do WhatsApp${chat?.let { " de $it" } ?: " recentes"} (${msgs.size})"
+        return Found(refs, notes)
     }
 
     // ---------- Web ----------
@@ -248,6 +364,30 @@ class ToolExecutor(private val g: AppGraph) {
         return PromptBuilder.toolResult("Emails encontrados (somente leitura, nada foi marcado como lido):", refs)
     }
 
+    /** Emails para responder uma pergunta de leitura ("tem email novo do banco?"). Somente leitura (PEEK). */
+    suspend fun emailContext(q: LocalQuery, ctx: TurnCtx, limit: Int = 6): Found {
+        if (!g.mail.configured()) return Found(emptyList(), listOf("O email não está configurado. O usuário configura em Sistema › Email (a senha de app nunca vai no chat)."))
+        val generic = setOf("email", "emails", "mail", "gmail", "inbox", "caixa", "entrada", "recebi", "chegou", "chegaram", "novo", "novos", "nova", "novas")
+        val term = q.terms.firstOrNull { it !in generic && it.length > 2 }
+        val days = q.from?.let { ((System.currentTimeMillis() - it) / 86_400_000L + 1).toInt().coerceAtLeast(1) }
+        val list = g.mail.search(term, days, limit)
+        val fmt = java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.ROOT)
+        val refs = list.map { m ->
+            val n = ctx.nextN++
+            ctx.sources += UiSource(n, null, m.subject.ifBlank { "(sem assunto)" }, "Email", "emi://mail/${m.uid}", m.from, m.snippet)
+            ctx.taint.onExternal("email de ${m.fromAddress}", "${m.from} ${m.subject} ${m.snippet}")
+            SourceRef(n, null, m.subject, "Email (email_id=${m.uid})", "emi://mail/${m.uid}",
+                "De: ${m.from} <${m.fromAddress}>\nData: ${fmt.format(java.util.Date(m.date))}\nAssunto: ${m.subject}\n${m.snippet}".take(ctx.maxCharsPerSource), null, UntrustedContent.Kind.EMAIL)
+        }
+        ctx.trace += "Buscou emails${term?.let { ": \"$it\"" }.orEmpty()} (${list.size}) · somente leitura"
+        val notes = buildList {
+            add("Emails do mais recente para o mais antigo. Nada foi marcado como lido. Para ler um inteiro, use email_read com o email_id.")
+            q.periodLabel?.let { add("Período: $it.") }
+            if (list.isEmpty()) add("Nenhum email encontrado.")
+        }
+        return Found(refs, notes)
+    }
+
     private suspend fun emailRead(call: ToolCall, ctx: TurnCtx): String {
         if (!g.mail.configured()) return "O email não está configurado."
         val uid = call.long("email_id") ?: return "Faltou email_id."
@@ -284,18 +424,13 @@ class ToolExecutor(private val g: AppGraph) {
 
     // ---------- WhatsApp ----------
 
-    private fun waRecent(call: ToolCall, ctx: TurnCtx): String {
-        val limit = (call.long("limit") ?: 20).toInt().coerceIn(1, 60)
-        val chat = call.str("chat")?.let { g.whatsapp.findChat(it) }
-        val msgs = if (chat != null) g.whatsapp.messages(chat, limit) else g.whatsapp.recent(limit)
-        ctx.trace += "Leu mensagens do WhatsApp${chat?.let { " de $it" }.orEmpty()} (${msgs.size})"
-        if (msgs.isEmpty()) return if (call.str("chat") != null) "Não encontrei conversa com \"${call.str("chat")}\"." else "Nenhuma mensagem do WhatsApp salva ainda."
-        val fmt = java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.ROOT)
-        val text = msgs.sortedBy { it.ts }.joinToString("\n") { "${fmt.format(java.util.Date(it.ts))} [${it.chat}] ${it.sender}: ${it.text}" }
-        val n = ctx.nextN++
-        ctx.sources += UiSource(n, null, chat?.let { "WhatsApp · $it" } ?: "WhatsApp · recentes", "WhatsApp", chat?.let { app.emi.index.Indexer.waUri(it) } ?: "emi://wa/", null, msgs.first().text.take(160))
-        ctx.taint.onExternal("whatsapp", text)
-        return PromptBuilder.toolResult("Mensagens recebidas:", listOf(SourceRef(n, null, chat ?: "recentes", "WhatsApp", "emi://wa", text, null, UntrustedContent.Kind.WHATSAPP)))
+    private suspend fun waRecent(call: ToolCall, ctx: TurnCtx): String {
+        val limit = (call.long("limit") ?: 12).toInt().coerceIn(1, 40)
+        val name = call.str("chat")
+        val r = whatsAppContext(null, name, null, ctx, perChat = limit, maxChats = if (name != null) 1 else 4)
+        val notes = r.notes.joinToString("\n")
+        if (r.refs.isEmpty()) return notes.ifBlank { "Nenhuma mensagem encontrada." }
+        return PromptBuilder.toolResult("Mensagens do WhatsApp guardadas no celular:\n$notes", r.refs)
     }
 
     private fun waPrepare(call: ToolCall, ctx: TurnCtx): String {

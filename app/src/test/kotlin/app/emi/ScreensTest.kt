@@ -121,6 +121,49 @@ class ScreensTest {
         captureScreenRoboImage(out("03_chat_confirmar_envio"))
     }
 
+    /** A resposta da captura de tela do usuário: Markdown cru e citações sem fonte. Agora vira lista com negrito e sem [n] falsos. */
+    @Test fun chatMarkdown() {
+        val json = Json { encodeDefaults = true }
+        g.chats.add(1, "user", "Bom, o que tipo de coisa você consegue fazer?")
+        g.chats.add(1, "assistant", """
+            Olá! Eu sou a Emi, sua assistente pessoal no celular. Posso ajudar com:
+
+            *   **Pesquisar informações** na internet [2].
+            *   **Gerenciar sua agenda** (criar eventos, alarmes e lembretes) [6].
+            *   **Organizar arquivos** (criar, ler, editar e deletar) [5].
+            *   **Abrir aplicativos** instalados no seu celular [5].
+
+            O que você gostaria de fazer primeiro?
+        """.trimIndent())
+        g.chats.add(1, "user", "Qual foi a última mensagem que me mandaram?")
+        val extra = UiExtra(
+            sources = listOf(UiSource(7, null, "WhatsApp · Trabalho", "WhatsApp", "emi://wa/Trabalho", "05/12 20:50", "Reunião às 15h amanhã")),
+            trace = listOf("Leu mensagens do WhatsApp recentes (3)"),
+        )
+        g.chats.add(1, "assistant", "A última foi do **Carlos**, no grupo *Trabalho*, às 20:50: “Reunião às 15h amanhã” [7].", json.encodeToString(UiExtra.serializer(), extra))
+        show()
+        waitText("Pesquisar informações", substring = true)
+        check(compose.onAllNodesWithText("**", substring = true).fetchSemanticsNodes().isEmpty()) { "Markdown cru na tela" }
+        check(compose.onAllNodesWithText("[5]", substring = true).fetchSemanticsNodes().isEmpty()) { "citação sem fonte na tela" }
+        check(compose.onAllNodesWithText("[7]", substring = true).fetchSemanticsNodes().isNotEmpty()) { "citação válida sumiu" }
+        compose.onRoot().captureRoboImage(out("14_chat_markdown"))
+    }
+
+    @Test fun chatLigarPrints() {
+        val json = Json { encodeDefaults = true }
+        g.chats.add(1, "user", "Qual o valor do último Pix que aparece nos meus prints?")
+        val action = app.emi.agent.UiAction(
+            "a1", "enable_source", app.emi.agent.ToolExecutor.json(mapOf("sources" to "screenshots", "ask" to "Qual o valor do último Pix que aparece nos meus prints?")),
+            "Ligar Prints", "Prints está desligado em Sistema › Indexação.\nO Android vai pedir acesso a fotos.\nTudo é lido no celular. Depois eu busco de novo.",
+            false, "Ligar e buscar de novo",
+        )
+        val extra = UiExtra(actions = listOf(action), trace = listOf("Buscou no celular: prints, mais recentes primeiro, com \"pix\" (0)"))
+        g.chats.add(1, "assistant", "Ainda não consigo ver seus prints: a fonte **Prints** está desligada. Toque no cartão abaixo para ligar; eu leio os mais recentes e busco o Pix de novo.", json.encodeToString(UiExtra.serializer(), extra))
+        show()
+        waitText("Ligar Prints")
+        compose.onRoot().captureRoboImage(out("15_chat_ligar_prints"))
+    }
+
     @Test fun busca() {
         seedIndex(); show(); tab("BUSCA")
         compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput("aluguel")

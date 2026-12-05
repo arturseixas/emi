@@ -58,99 +58,97 @@ data class ToolSpec(
 }
 
 object ToolCatalog {
+    // Descrições curtas de propósito: os modelos NPU têm contexto fixo de ~4 mil tokens.
     val SEARCH_LOCAL = ToolSpec(
-        "search_local", "Busca no índice local do celular (fotos, prints, PDFs, documentos, áudios transcritos, notas, WhatsApp). Use para perguntas sobre os arquivos do usuário.",
+        "search_local", "Busca no celular: fotos e prints (texto por OCR), PDFs, documentos, áudios, notas e WhatsApp.",
         listOf(
-            Param("query", "string", "O que procurar, em linguagem natural."),
-            Param("source", "string", "Filtrar por tipo de fonte.", required = false, enum = listOf("any", "photo", "screenshot", "pdf", "doc", "audio", "note", "whatsapp", "file")),
+            Param("query", "string", "O que procurar, como o usuário disse."),
+            Param("source", "string", "Tipo de fonte.", required = false, enum = listOf("any", "photo", "screenshot", "pdf", "doc", "audio", "note", "whatsapp", "file")),
         ),
         Risk.READ, group = ToolSpec.Group.LOCAL,
     )
     val WEB_SEARCH = ToolSpec(
-        "web_search", "Pesquisa na internet pelo DuckDuckGo. Use só quando a resposta precisar de informação da web.",
-        listOf(Param("query", "string", "Termos da busca.")), Risk.READ, needsNetwork = true, group = ToolSpec.Group.WEB,
+        "web_search", "Pesquisa na internet (DuckDuckGo).",
+        listOf(Param("query", "string", "Termos.")), Risk.READ, needsNetwork = true, group = ToolSpec.Group.WEB,
     )
     val READ_WEBPAGE = ToolSpec(
-        "read_webpage", "Abre uma página (de um resultado de busca) e extrai o texto para citar.",
-        listOf(Param("url", "string", "URL http(s) da página.")), Risk.READ, needsNetwork = true, group = ToolSpec.Group.WEB,
+        "read_webpage", "Abre um link dos resultados e lê o texto.",
+        listOf(Param("url", "string", "URL.")), Risk.READ, needsNetwork = true, group = ToolSpec.Group.WEB,
     )
     val CREATE_FILE = ToolSpec(
-        "create_file", "Cria um arquivo NOVO na pasta Documentos/Emi. Formatos: txt, md, csv, docx, pdf. Para csv, use linhas separadas por quebra de linha e colunas por vírgula.",
+        "create_file", "Cria arquivo novo em Documentos/Emi.",
         listOf(
-            Param("name", "string", "Nome do arquivo sem extensão."),
+            Param("name", "string", "Nome sem extensão."),
             Param("format", "string", "Formato.", enum = listOf("txt", "md", "csv", "docx", "pdf")),
-            Param("content", "string", "Conteúdo completo. Em md/docx/pdf pode usar # títulos, listas com - e **negrito**."),
+            Param("content", "string", "Conteúdo. md/docx/pdf aceitam # título, - lista, **negrito**. csv: vírgulas."),
         ),
         Risk.CREATE, group = ToolSpec.Group.FILES,
     )
     val EDIT_FILE = ToolSpec(
-        "edit_file", "Substitui o conteúdo de um arquivo existente criado pelo Emi ou indexado. Sobrescreve: o usuário precisa confirmar.",
-        listOf(
-            Param("file_id", "integer", "ID do arquivo (veja list_files ou as fontes)."),
-            Param("content", "string", "Novo conteúdo completo."),
-        ),
+        "edit_file", "Substitui o conteúdo de um arquivo do Emi (o usuário confirma).",
+        listOf(Param("file_id", "integer", "ID (list_files)."), Param("content", "string", "Conteúdo novo completo.")),
         Risk.CONFIRM, group = ToolSpec.Group.FILES,
     )
     val DELETE_FILE = ToolSpec(
-        "delete_file", "Apaga um arquivo criado pelo Emi. O usuário precisa confirmar.",
-        listOf(Param("file_id", "integer", "ID do arquivo.")), Risk.CONFIRM, group = ToolSpec.Group.FILES,
+        "delete_file", "Apaga um arquivo do Emi (o usuário confirma).",
+        listOf(Param("file_id", "integer", "ID.")), Risk.CONFIRM, group = ToolSpec.Group.FILES,
     )
     val LIST_FILES = ToolSpec(
-        "list_files", "Lista os arquivos criados pelo Emi (id, nome, formato).", emptyList(), Risk.READ, group = ToolSpec.Group.FILES,
+        "list_files", "Lista os arquivos do Emi (id, nome).", emptyList(), Risk.READ, group = ToolSpec.Group.FILES,
     )
     val READ_FILE = ToolSpec(
-        "read_file", "Lê o texto de um arquivo indexado ou criado pelo Emi.",
-        listOf(Param("file_id", "integer", "ID do arquivo/item.")), Risk.READ, group = ToolSpec.Group.FILES,
+        "read_file", "Lê um arquivo pelo id.",
+        listOf(Param("file_id", "integer", "ID.")), Risk.READ, group = ToolSpec.Group.FILES,
     )
     val CREATE_NOTE = ToolSpec(
-        "create_note", "Cria uma nota no Emi.",
-        listOf(Param("title", "string", "Título."), Param("body", "string", "Texto da nota.")), Risk.CREATE, group = ToolSpec.Group.FILES,
+        "create_note", "Cria uma nota.",
+        listOf(Param("title", "string", "Título."), Param("body", "string", "Texto.")), Risk.CREATE, group = ToolSpec.Group.FILES,
     )
     val EMAIL_SEARCH = ToolSpec(
-        "email_search", "Busca emails no Gmail do usuário (somente leitura, não marca como lido).",
+        "email_search", "Busca emails no Gmail (não marca como lido).",
         listOf(
-            Param("query", "string", "Palavras para procurar no assunto, remetente ou corpo. Vazio = mais recentes.", required = false),
-            Param("days", "integer", "Limitar aos últimos N dias.", required = false),
+            Param("query", "string", "Palavra; vazio = recentes.", required = false),
+            Param("days", "integer", "Últimos N dias.", required = false),
         ),
         Risk.READ, needsNetwork = true, group = ToolSpec.Group.EMAIL,
     )
     val EMAIL_READ = ToolSpec(
-        "email_read", "Lê o conteúdo de um email pelo id retornado em email_search (não marca como lido).",
-        listOf(Param("email_id", "integer", "ID do email.")), Risk.READ, needsNetwork = true, group = ToolSpec.Group.EMAIL,
+        "email_read", "Lê um email pelo email_id (não marca como lido).",
+        listOf(Param("email_id", "integer", "ID.")), Risk.READ, needsNetwork = true, group = ToolSpec.Group.EMAIL,
     )
     val EMAIL_DRAFT = ToolSpec(
-        "email_draft", "Prepara um rascunho de email para o usuário revisar. NÃO envia. O envio só acontece se o usuário tocar em Enviar e confirmar.",
+        "email_draft", "Rascunho de email. Só é enviado se o usuário tocar em Enviar e confirmar.",
         listOf(
-            Param("to", "string", "Destinatário(s), separados por vírgula."),
+            Param("to", "string", "Destinatários, separados por vírgula."),
             Param("subject", "string", "Assunto."),
-            Param("body", "string", "Corpo do email."),
-            Param("reply_to_email_id", "integer", "Se for resposta, o id do email original.", required = false),
+            Param("body", "string", "Corpo."),
+            Param("reply_to_email_id", "integer", "ID do email respondido.", required = false),
         ),
         Risk.CONFIRM, needsNetwork = true, group = ToolSpec.Group.EMAIL,
     )
     val WHATSAPP_RECENT = ToolSpec(
-        "whatsapp_recent", "Lê mensagens recebidas do WhatsApp (notificações salvas e conversas importadas).",
+        "whatsapp_recent", "Lê mensagens recebidas no WhatsApp (notificações e conversas importadas).",
         listOf(
-            Param("chat", "string", "Nome do contato ou grupo. Vazio = conversas recentes.", required = false),
-            Param("limit", "integer", "Quantidade de mensagens.", required = false),
+            Param("chat", "string", "Contato ou grupo; vazio = todas as recentes.", required = false),
+            Param("limit", "integer", "Quantidade.", required = false),
         ),
         Risk.READ, group = ToolSpec.Group.WHATSAPP,
     )
     val WHATSAPP_PREPARE = ToolSpec(
-        "whatsapp_prepare", "Prepara uma mensagem para o usuário abrir no WhatsApp e enviar ele mesmo. Nada é enviado automaticamente.",
+        "whatsapp_prepare", "Deixa uma mensagem pronta para o usuário enviar no WhatsApp.",
         listOf(
-            Param("text", "string", "Texto da mensagem."),
-            Param("chat", "string", "Nome do contato/grupo, se souber.", required = false),
-            Param("phone", "string", "Telefone com DDI, se o usuário informou (ex.: 5511999999999).", required = false),
+            Param("text", "string", "Texto."),
+            Param("chat", "string", "Contato ou grupo.", required = false),
+            Param("phone", "string", "Telefone com DDI, se o usuário deu.", required = false),
         ),
         Risk.OPEN, group = ToolSpec.Group.WHATSAPP,
     )
     val CREATE_EVENT = ToolSpec(
-        "create_event", "Prepara um evento na agenda. O app de agenda abre preenchido para o usuário salvar.",
+        "create_event", "Evento na agenda (abre preenchido; o usuário salva).",
         listOf(
             Param("title", "string", "Título."),
-            Param("start", "string", "Início em ISO-8601 local, ex.: 2026-12-05T14:00."),
-            Param("end", "string", "Fim em ISO-8601 local.", required = false),
+            Param("start", "string", "Início AAAA-MM-DDTHH:MM."),
+            Param("end", "string", "Fim AAAA-MM-DDTHH:MM.", required = false),
             Param("location", "string", "Local.", required = false),
             Param("description", "string", "Descrição.", required = false),
             Param("all_day", "boolean", "Dia inteiro.", required = false),
@@ -158,23 +156,23 @@ object ToolCatalog {
         Risk.OPEN, group = ToolSpec.Group.ACTIONS,
     )
     val SET_ALARM = ToolSpec(
-        "set_alarm", "Prepara um alarme no app Relógio.",
+        "set_alarm", "Alarme no app Relógio.",
         listOf(
-            Param("hour", "integer", "Hora (0-23)."),
-            Param("minute", "integer", "Minuto (0-59)."),
+            Param("hour", "integer", "Hora 0-23."),
+            Param("minute", "integer", "Minuto."),
             Param("label", "string", "Rótulo.", required = false),
-            Param("days", "array", "Dias da semana para repetir: seg, ter, qua, qui, sex, sab, dom.", required = false),
+            Param("days", "array", "Repetir: seg, ter, qua, qui, sex, sab, dom.", required = false),
         ),
         Risk.OPEN, group = ToolSpec.Group.ACTIONS,
     )
     val SET_REMINDER = ToolSpec(
-        "set_reminder", "Agenda um lembrete do Emi (notificação no horário).",
-        listOf(Param("text", "string", "Do que lembrar."), Param("at", "string", "Quando, em ISO-8601 local, ex.: 2026-12-05T09:30.")),
+        "set_reminder", "Lembrete do Emi (notificação na hora).",
+        listOf(Param("text", "string", "Do que lembrar."), Param("at", "string", "Quando, AAAA-MM-DDTHH:MM.")),
         Risk.OPEN, group = ToolSpec.Group.ACTIONS,
     )
     val OPEN_APP = ToolSpec(
-        "open_app", "Abre um aplicativo instalado pelo nome.",
-        listOf(Param("name", "string", "Nome do app, ex.: Spotify, Câmera, Maps.")), Risk.READ, group = ToolSpec.Group.ACTIONS,
+        "open_app", "Abre um app instalado.",
+        listOf(Param("name", "string", "Nome do app.")), Risk.READ, group = ToolSpec.Group.ACTIONS,
     )
 
     val ALL = listOf(

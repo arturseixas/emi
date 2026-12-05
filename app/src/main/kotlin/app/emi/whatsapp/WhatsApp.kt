@@ -37,16 +37,46 @@ class WaNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName !in WhatsAppNotificationParser.PACKAGES) return
-        val g = EmiApp.graphOf(this)
+        scope.launch { capture(listOf(sbn)) }
+    }
+
+    /**
+     * Ao conectar (permissão recém-concedida, app reiniciado ou celular ligado), guarda também as
+     * notificações do WhatsApp que já estão na barra: sem isso, só mensagens novas apareceriam.
+     */
+    override fun onListenerConnected() {
+        connected = true
         scope.launch {
-            if (!g.settings.current().whatsappCapture) return@launch
-            val n = sbn.notification
-            val wa = toWaNotification(sbn.packageName, n, sbn.postTime)
-            val msgs = WhatsAppNotificationParser.parse(wa)
-            if (msgs.isEmpty()) return@launch
-            n.contentIntent?.let { pi -> msgs.map { it.chat }.distinct().forEach { WaBridge.chatIntents[it] = pi } }
-            if (g.whatsapp.insert(msgs) > 0) g.indexer.indexWhatsAppChats(msgs.map { it.chat }.toSet())
+            val active = runCatching { activeNotifications?.toList().orEmpty() }.getOrDefault(emptyList())
+            capture(active.filter { it.packageName in WhatsAppNotificationParser.PACKAGES })
         }
+    }
+
+    override fun onListenerDisconnected() {
+        connected = false
+    }
+
+    private suspend fun capture(list: List<StatusBarNotification>) {
+        if (list.isEmpty()) return
+        val g = EmiApp.graphOf(this)
+        if (!g.settings.current().whatsappCapture) return
+        val all = mutableListOf<WaMessage>()
+        for (sbn in list) {
+            val n = sbn.notification ?: continue
+            val msgs = runCatching { WhatsAppNotificationParser.parse(toWaNotification(sbn.packageName, n, sbn.postTime)) }.getOrDefault(emptyList())
+            if (msgs.isEmpty()) continue
+            n.contentIntent?.let { pi -> msgs.map { it.chat }.distinct().forEach { WaBridge.chatIntents[it] = pi } }
+            all += msgs
+        }
+        if (all.isEmpty()) return
+        g.kv.put(KV_LAST_CAPTURE, System.currentTimeMillis().toString())
+        if (g.whatsapp.insert(all) > 0) g.indexer.indexWhatsAppChats(all.map { it.chat }.toSet())
+    }
+
+    companion object {
+        const val KV_LAST_CAPTURE = "wa_last_capture"
+        /** O sistema conectou o serviço (permissão ativa e serviço vivo). */
+        @Volatile var connected = false
     }
 
     private fun toWaNotification(pkg: String, n: Notification, postTime: Long): WaNotification {
@@ -76,9 +106,27 @@ object WaBridge {
     fun listenerEnabled(context: Context): Boolean =
         NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
 
+    /**
+     * Pede ao Android para religar o serviço de notificações (ele relê as notificações já presentes).
+     * Útil depois de religar a captura ou quando o sistema não reconectou após uma atualização do app.
+     */
+    fun rebind(context: Context) {
+        if (!listenerEnabled(context)) return
+        runCatching { NotificationListenerService.requestRebind(ComponentName(context, WaNotificationListener::class.java)) }
+    }
+
     fun listenerSettingsIntent(context: Context): Intent =
         Intent(AndroidSettings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
             .putExtra(AndroidSettings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, ComponentName(context, WaNotificationListener::class.java).flattenToString())
+
+    /** Abre o ajuste do Emi; se o aparelho não tiver a tela de detalhe, abre a lista geral. */
+    fun openListenerSettings(context: Context) {
+        try {
+            context.startActivity(listenerSettingsIntent(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: android.content.ActivityNotFoundException) {
+            context.startActivity(Intent(AndroidSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
 
     fun installedPackage(context: Context): String? = listOf("com.whatsapp", "com.whatsapp.w4b").firstOrNull {
         runCatching { context.packageManager.getPackageInfo(it, 0) }.isSuccess

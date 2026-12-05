@@ -32,11 +32,14 @@ data class AppSettings(
     val wifiOnlyDownloads: Boolean = true,
     val webDefault: Boolean = false,
     val sources: Set<IndexSource> = emptySet(),
-    val whatsappCapture: Boolean = false,
+    /** Guardar mensagens das notificações do WhatsApp. O consentimento é o acesso às notificações do Android; isto só pausa. */
+    val whatsappCapture: Boolean = true,
     val mailAddress: String = "",
     val userName: String = "",
     val transcribeLanguage: String = "pt",
     val searchRegion: String = "br-pt",
+    /** Ao perguntar, ler na hora (OCR) até 12 imagens recentes ainda não lidas, mesmo fora do carregador. */
+    val quickRead: Boolean = true,
 )
 
 class Settings(private val context: Context) {
@@ -53,6 +56,7 @@ class Settings(private val context: Context) {
         val name = stringPreferencesKey("user_name")
         val lang = stringPreferencesKey("transcribe_lang")
         val region = stringPreferencesKey("search_region")
+        val quickRead = booleanPreferencesKey("quick_read")
     }
 
     val flow: Flow<AppSettings> = context.dataStore.data.map { it.toSettings() }
@@ -70,11 +74,12 @@ class Settings(private val context: Context) {
         wifiOnlyDownloads = this[K.wifiOnly] ?: true,
         webDefault = this[K.web] ?: false,
         sources = this[K.sources]?.mapNotNull { k -> IndexSource.entries.firstOrNull { it.key == k } }?.toSet() ?: emptySet(),
-        whatsappCapture = this[K.wa] ?: false,
+        whatsappCapture = this[K.wa] ?: true,
         mailAddress = this[K.mail] ?: "",
         userName = this[K.name] ?: "",
         transcribeLanguage = this[K.lang] ?: "pt",
         searchRegion = this[K.region] ?: "br-pt",
+        quickRead = this[K.quickRead] ?: true,
     )
 
     suspend fun setLlm(id: String) = context.dataStore.edit { it[K.llm] = id }
@@ -92,4 +97,5 @@ class Settings(private val context: Context) {
     suspend fun setMailAddress(v: String) = context.dataStore.edit { it[K.mail] = v.trim() }
     suspend fun setUserName(v: String) = context.dataStore.edit { it[K.name] = v.trim() }
     suspend fun setTranscribeLanguage(v: String) = context.dataStore.edit { it[K.lang] = v }
+    suspend fun setQuickRead(v: Boolean) = context.dataStore.edit { it[K.quickRead] = v }
 }

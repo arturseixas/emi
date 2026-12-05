@@ -51,10 +51,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.emi.agent.Agent
 import app.emi.agent.UiAction
@@ -72,6 +68,7 @@ import app.emi.ui.components.Glyph
 import app.emi.ui.components.Key
 import app.emi.ui.components.KeyKind
 import app.emi.ui.components.Label
+import app.emi.ui.components.MarkdownText
 import app.emi.ui.components.Mood
 import app.emi.ui.components.PixelIcon
 import app.emi.ui.components.RoundKey
@@ -97,7 +94,9 @@ fun ChatScreen(nav: NavState, openSource: (String) -> Unit) {
     var hasModel by remember { mutableStateOf(true) }
 
     LaunchedEffect(nav.chatDraft) { nav.chatDraft?.let { input = it; nav.chatDraft = null } }
-    LaunchedEffect(Unit) { hasModel = g.llm.selectedSpec() != null }
+    val modelStates by g.models.states.collectAsState()
+    // Recalcula quando um download termina ou o modelo escolhido muda (antes ficava preso no valor da abertura).
+    LaunchedEffect(modelStates, llmState, settings?.llmModel) { hasModel = g.llm.selectedSpec() != null }
     LaunchedEffect(messages.size, messages.lastOrNull()?.text?.length) { if (messages.isNotEmpty()) list.animateScrollToItem(messages.size - 1) }
 
     val mood = when {
@@ -196,9 +195,13 @@ private fun AssistantBlock(m: UiMessage, agent: Agent, openSource: (String) -> U
             m.extra.trace.forEach { t -> Text("› $t", style = EmiType.mono, color = c.inkFaint) }
             Spacer(Modifier.height(6.dp))
         }
-        if (m.text.isNotEmpty() || m.streaming) {
+        if (m.text.isNotEmpty()) {
+            val valid = remember(m.extra.sources) { m.extra.sources.map { it.n }.toSet() }
             SelectionContainer {
-                Text(citations(m.text, c.orange) + if (m.streaming) buildAnnotatedString { withStyle(SpanStyle(color = c.orange)) { append(" ▮") } } else buildAnnotatedString { }, style = EmiType.body, color = c.ink)
+                MarkdownText(
+                    m.text, validCitations = valid, streaming = m.streaming,
+                    onCite = { n -> m.extra.sources.firstOrNull { it.n == n }?.let { openSource(it.uri) } },
+                )
             }
         }
         if (m.streaming && m.text.isEmpty()) ThinkingDots()
@@ -215,19 +218,13 @@ private fun AssistantBlock(m: UiMessage, agent: Agent, openSource: (String) -> U
                 if (a.tool == "open_note") openSource("emi://note/${a.args}") else ctx.openContent(Uri.parse(a.args), a.result)
             })
         }
-        m.extra.notice?.let { Spacer(Modifier.height(8.dp)); Banner(it, glyph = Glyph.DOWNLOAD) { Key("Abrir modelos", onModels, kind = KeyKind.PRIMARY, compact = true) } }
+        m.extra.notice?.let { notice ->
+            Spacer(Modifier.height(8.dp))
+            if (notice.contains("Sistema › Modelos")) Banner(notice, glyph = Glyph.DOWNLOAD) { Key("Abrir modelos", onModels, kind = KeyKind.PRIMARY, compact = true) }
+            else Text(notice, style = EmiType.mono, color = c.inkFaint)
+        }
         m.extra.error?.let { Spacer(Modifier.height(8.dp)); Banner(it, color = c.error) }
     }
-}
-
-private fun citations(text: String, accent: androidx.compose.ui.graphics.Color) = buildAnnotatedString {
-    var last = 0
-    Regex("\\[(\\d{1,2})]").findAll(text).forEach { m ->
-        append(text.substring(last, m.range.first))
-        withStyle(SpanStyle(color = accent, fontWeight = FontWeight.Bold)) { append(m.value) }
-        last = m.range.last + 1
-    }
-    append(text.substring(last))
 }
 
 @Composable
@@ -274,9 +271,23 @@ fun ActionCard(a: UiAction, onRun: () -> Unit, onCancel: () -> Unit, onOpenFile:
     val g = LocalGraph.current
     var confirming by remember { mutableStateOf(false) }
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onRun() }
+    // Ligar fonte pelo chat: a permissão de mídia é pedida aqui, no toque, e só depois a ação roda.
+    val mediaPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { onRun() }
+    fun runEnableSource() {
+        val keys = app.emi.agent.ToolExecutor.parse(a.args)["sources"].orEmpty().split(',')
+        val ask = buildList {
+            if (keys.any { it == "photos" || it == "screenshots" } && !g.indexer.hasImagePermission()) {
+                add(Manifest.permission.READ_MEDIA_IMAGES)
+                if (android.os.Build.VERSION.SDK_INT >= 34) add(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+            }
+            if ("audio" in keys && !g.indexer.hasAudioPermission()) add(Manifest.permission.READ_MEDIA_AUDIO)
+        }
+        if (ask.isEmpty()) onRun() else mediaPermissions.launch(ask.toTypedArray())
+    }
     val glyph = when (a.tool) {
         "email_send" -> Glyph.MAIL; "whatsapp_open" -> Glyph.BUBBLE; "create_event" -> Glyph.CALENDAR; "set_alarm" -> Glyph.ALARM
         "set_reminder" -> Glyph.BELL; "delete_file" -> Glyph.TRASH; "edit_file" -> Glyph.EDIT; "open_note" -> Glyph.NOTE; "open_app" -> Glyph.APPS
+        "enable_source" -> Glyph.SEARCH; "whatsapp_access" -> Glyph.BUBBLE
         else -> Glyph.FILES
     }
     Column(
@@ -306,6 +317,7 @@ fun ActionCard(a: UiAction, onRun: () -> Unit, onCancel: () -> Unit, onOpenFile:
                         when {
                             a.confirm -> confirming = true
                             a.tool == "set_reminder" && !g.actions.canNotify() -> notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            a.tool == "enable_source" -> runEnableSource()
                             else -> onRun()
                         }
                     }, kind = if (a.tool == "delete_file") KeyKind.DANGER else KeyKind.PRIMARY, compact = true)

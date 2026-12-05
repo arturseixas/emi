@@ -111,9 +111,14 @@ fun SearchScreen(nav: NavState, openSource: (String) -> Unit) {
             if (submitted.isBlank()) {
                 Triple(g.index.recent(sources, 90).map { Row0(it, "", emptySet(), null) }, false, st)
             } else {
+                // Pedidos com estrutura ("último print do pix", "fotos de ontem") usam o intérprete; texto livre usa a busca híbrida.
+                val q = app.emi.core.index.QueryParser.parse(submitted, java.time.ZonedDateTime.now(), forced = if (filter != null) sources else emptySet())
+                val structured = q.sources.isNotEmpty() && filter == null || q.newestFirst || q.from != null || q.app != null
+                runCatching { g.indexer.freshen(q.effectiveSources) }
                 val hasEmb = g.embedder.available()
-                val vec = if (hasEmb) g.embedder.embedQuery(submitted) else null
-                Triple(g.search.search(submitted, vec, sources, limit = 60).map { Row0(it.item, it.snippet, it.via, it.chunk) }, vec != null, st)
+                val vec = if (hasEmb && !(structured && q.listOnly)) g.embedder.embedQuery(submitted) else null
+                val hits = if (structured) g.search.find(q, vec, limit = 60) else g.search.search(submitted, vec, sources, limit = 60)
+                Triple(hits.map { Row0(it.item, it.snippet, it.via, it.chunk) }, vec != null, st)
             }
         }
         results = rows; semantic = sem; stats = st; loading = false

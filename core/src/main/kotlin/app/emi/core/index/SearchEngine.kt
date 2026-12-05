@@ -65,6 +65,96 @@ class SearchEngine(private val db: Db, private val repo: IndexRepository) {
         }
     }
 
+    /**
+     * Busca a partir de um pedido interpretado ([QueryParser]): filtra por fonte e período, exige
+     * todos os termos de conteúdo (por radical, com prefixo) e, se o usuário pediu o mais recente,
+     * ordena as correspondências exatas por data. Sem termos, só lista os itens do período/fonte.
+     * Vetores (texto e imagem) completam quando há embedder.
+     */
+    fun find(
+        q: LocalQuery,
+        queryVector: FloatArray?,
+        limit: Int = 8,
+        perList: Int = 60,
+        maxTextDistance: Double = FIND_MAX_TEXT_DISTANCE,
+        maxImageDistance: Double = MAX_COSINE_DISTANCE,
+    ): List<Hit> {
+        val sources = q.effectiveSources
+        if (q.listOnly) {
+            return repo.recentBetween(sources, q.from, q.until, limit).map { item ->
+                val chunks = repo.chunks(item.id)
+                val chunk = chunks.firstOrNull { it.kind != ChunkKind.META } ?: chunks.firstOrNull()
+                Hit(item, chunk, 0.0, emptySet(), snippet(chunk?.text.orEmpty(), emptyList()))
+            }
+        }
+        val stems = q.terms.map { QueryParser.stem(it) }.filter { it.isNotBlank() }
+        val strict = buildStrictFts(stems, q.appHints)?.let { keywordHitsIn(it, sources, q.from, q.until, perList) }.orEmpty()
+        val relaxed = if (strict.isEmpty() && stems.size + (if (q.appHints.isEmpty()) 0 else 1) > 1) {
+            buildAnyFts(stems + q.appHints)?.let { keywordHitsIn(it, sources, q.from, q.until, perList) }.orEmpty()
+        } else emptyList()
+        val vectorLists = mutableListOf<List<Ranked>>()
+        if (queryVector != null) {
+            vectorLists += textVectorHits(queryVector, sources, perList, maxTextDistance)
+            if (sources.any { it.isImage }) vectorLists += imageVectorHits(queryVector, sources.filter { it.isImage }.toSet(), perList, maxImageDistance)
+        }
+        val dated = if (q.from != null || q.until != null) {
+            val ids = vectorLists.flatten().map { it.itemId }.toSet()
+            val created = repo.createdAt(ids)
+            vectorLists.map { l -> l.filter { r -> created[r.itemId]?.let { (q.from == null || it >= q.from) && (q.until == null || it < q.until) } == true } }
+        } else vectorLists
+
+        data class Acc(var score: Double = 0.0, var chunk: Long? = null, var chunkRank: Int = Int.MAX_VALUE, val via: MutableSet<Via> = mutableSetOf())
+        val acc = LinkedHashMap<Long, Acc>()
+        fun addList(list: List<Ranked>, via: Via, weight: Double) {
+            val seen = HashSet<Long>()
+            for (r in list) {
+                if (!seen.add(r.itemId)) continue
+                val a = acc.getOrPut(r.itemId) { Acc() }
+                a.score += weight / (RRF_K + r.rank)
+                a.via += via
+                if (r.chunkId != null && (via == Via.KEYWORD || a.chunk == null) && r.rank < a.chunkRank) { a.chunk = r.chunkId; a.chunkRank = r.rank }
+            }
+        }
+        addList(strict, Via.KEYWORD, 2.0)
+        addList(relaxed, Via.KEYWORD, 0.7)
+        dated.forEachIndexed { i, l -> addList(l, if (i == 0) Via.TEXT_VECTOR else Via.IMAGE_VECTOR, 1.0) }
+
+        val strictIds = strict.map { it.itemId }.toSet()
+        val byScore = acc.entries.sortedByDescending { it.value.score }.map { it.key }
+        val ordered = when {
+            strictIds.isEmpty() -> byScore
+            // Há correspondência exata: ela manda. No máximo um extra "parecido" (vetor), e nenhum se pediu o mais recente.
+            q.newestFirst -> { val created = repo.createdAt(strictIds); strictIds.sortedByDescending { created[it] ?: 0L } }
+            else -> byScore.filter { it in strictIds } + byScore.filter { it !in strictIds }.take(1)
+        }
+        val marks = stems + q.appHints
+        return ordered.take(limit).mapNotNull { id ->
+            val item = repo.get(id) ?: return@mapNotNull null
+            val a = acc.getValue(id)
+            val chunks = repo.chunks(id)
+            val chunk = a.chunk?.let { cid -> chunks.firstOrNull { it.id == cid } } ?: chunks.firstOrNull { it.kind != ChunkKind.META } ?: chunks.firstOrNull()
+            Hit(item, chunk, a.score, a.via, snippet(chunk?.text.orEmpty(), marks))
+        }
+    }
+
+    private fun keywordHitsIn(ftsQuery: String, sources: Set<Source>, from: Long?, until: Long?, k: Int): List<Ranked> = db.read { c ->
+        val placeholders = sources.joinToString(",") { "?" }
+        val args = mutableListOf<Any>(ftsQuery)
+        args.addAll(sources.map { it.id })
+        val dateSql = buildString {
+            if (from != null) { append(" AND i.created_at >= ?"); args += from }
+            if (until != null) { append(" AND i.created_at < ?"); args += until }
+        }
+        args += k
+        c.queryList(
+            """SELECT f.rowid, ch.item_id FROM chunks_fts f
+               JOIN chunks ch ON ch.id = f.rowid JOIN items i ON i.id = ch.item_id
+               WHERE chunks_fts MATCH ? AND i.source IN ($placeholders)$dateSql
+               ORDER BY bm25(chunks_fts, 1.0, 0.6) LIMIT ?""",
+            *args.toTypedArray(),
+        ) { it.getLong(1) to it.getLong(0) }
+    }.mapIndexed { i, (itemId, chunkId) -> Ranked(itemId, chunkId, i + 1) }
+
     private fun textVectorHits(q: FloatArray, sources: Set<Source>, k: Int, maxDistance: Double): List<Ranked> {
         val all = sources.size == Source.entries.size
         val raw: List<Triple<Long, Long, Double>> = if (db.vectorsEnabled) {
@@ -124,6 +214,8 @@ class SearchEngine(private val db: Db, private val repo: IndexRepository) {
         const val RRF_K = 60.0
         /** Vetores muito distantes não contam (similaridade de cosseno < 0,15). */
         const val MAX_COSINE_DISTANCE = 0.85
+        /** Pedidos interpretados: trechos de texto só contam se forem de fato parecidos (similaridade ≥ 0,35). */
+        const val FIND_MAX_TEXT_DISTANCE = 0.65
 
         private val STOPWORDS = setOf(
             "a", "o", "as", "os", "de", "da", "do", "das", "dos", "e", "é", "em", "no", "na", "nos", "nas", "um", "uma",
@@ -144,6 +236,17 @@ class SearchEngine(private val db: Db, private val repo: IndexRepository) {
             if (terms.isEmpty()) return null
             return terms.joinToString(" OR ") { "\"" + it.replace("\"", "") + "\"*" }
         }
+
+        private fun ftsTerm(t: String): String = "\"" + t.replace("\"", "") + "\"*"
+
+        /** Todos os termos (por radical) e, se houver, pelo menos uma pista do app. */
+        fun buildStrictFts(stems: List<String>, appHints: List<String>): String? {
+            val parts = stems.map { ftsTerm(it) }.toMutableList()
+            if (appHints.isNotEmpty()) parts += appHints.joinToString(" OR ", "(", ")") { ftsTerm(it) }
+            return parts.takeIf { it.isNotEmpty() }?.joinToString(" AND ")
+        }
+
+        fun buildAnyFts(terms: List<String>): String? = terms.filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.joinToString(" OR ") { ftsTerm(it) }
 
         fun cosineDistance(a: FloatArray, b: FloatArray): Double {
             if (a.size != b.size) return 2.0

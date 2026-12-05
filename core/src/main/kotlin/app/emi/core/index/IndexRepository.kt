@@ -198,6 +198,32 @@ class IndexRepository(private val db: Db, private val clock: () -> Long = System
         ) { readItem(it) }
     }
 
+    /** Itens das fontes no período [from, until), mais recentes primeiro. */
+    fun recentBetween(sources: Collection<Source>, from: Long?, until: Long?, limit: Int): List<Item> = db.read { c ->
+        if (sources.isEmpty()) return@read emptyList()
+        val args = mutableListOf<Any>()
+        args.addAll(sources.map { it.id })
+        val dateSql = buildString {
+            if (from != null) { append(" AND created_at >= ?"); args += from }
+            if (until != null) { append(" AND created_at < ?"); args += until }
+        }
+        args += limit
+        c.queryList(
+            "SELECT $ITEM_COLS FROM items WHERE source IN (${sources.joinToString(",") { "?" }})$dateSql ORDER BY created_at DESC LIMIT ?",
+            *args.toTypedArray(),
+        ) { readItem(it) }
+    }
+
+    /** Data de criação de cada item (para filtrar e ordenar resultados). */
+    fun createdAt(ids: Collection<Long>): Map<Long, Long> {
+        if (ids.isEmpty()) return emptyMap()
+        return db.read { c ->
+            ids.chunked(400).flatMap { part ->
+                c.queryList("SELECT id, created_at FROM items WHERE id IN (${part.joinToString(",") { "?" }})", *part.toTypedArray()) { it.getLong(0) to it.getLong(1) }
+            }.toMap()
+        }
+    }
+
     fun stats(): List<SourceStats> = db.read { c ->
         val rows = c.queryList("SELECT source, status, COUNT(*) FROM items GROUP BY source, status") {
             Triple(Source.of(it.getText(0)), ItemStatus.of(it.getText(1)), it.getLong(2).toInt())

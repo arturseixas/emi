@@ -49,6 +49,8 @@ class LlmService(private val context: Context, private val models: ModelManager,
     private val _state = MutableStateFlow<State>(State.Idle)
     val state: StateFlow<State> = _state
     private val mutex = Mutex()
+    /** Um uso do modelo por vez (criar outra conversa encerraria a que está gerando). */
+    val generation = Mutex()
     private var engine: Engine? = null
     private var loadedKey: String? = null
     private val backendLog = mutableListOf<String>()
@@ -118,7 +120,7 @@ class LlmService(private val context: Context, private val models: ModelManager,
     }
 
     fun unload() {
-        active?.runCatching { close() }
+        active?.runCatching { cancelProcess(); close() }
         active = null
         engine?.runCatching { close() }
         engine = null
@@ -164,9 +166,9 @@ class LlmService(private val context: Context, private val models: ModelManager,
     }
 
     /** Geração simples de uma só vez (resumos, sugestões), sem ferramentas. */
-    suspend fun complete(system: String, prompt: String, temperature: Double = 0.3): String {
+    suspend fun complete(system: String, prompt: String, temperature: Double = 0.3): String = generation.withLock {
         val conv = newConversation(system, emptyList(), temperature = temperature)
-        return try {
+        try {
             val sb = StringBuilder()
             stream(conv, prompt).collect { sb.append(it.text) }
             sb.toString().trim()
@@ -179,6 +181,26 @@ class LlmService(private val context: Context, private val models: ModelManager,
         contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text },
         toolCalls,
     )
+
+    /**
+     * Quanto cabe no contexto do modelo escolhido. Os arquivos para NPU têm contexto fixo na
+     * compilação (4096 tokens nos modelos NPU publicados); GPU/CPU usam [MAX_TOKENS].
+     */
+    data class Budget(
+        val contextTokens: Int,
+        /** Acima disso, a próxima pergunta começa uma conversa nova (com um resumo do histórico). */
+        val resetAt: Int,
+        val sources: Int,
+        val charsPerSource: Int,
+        val historyMessages: Int,
+        val historyChars: Int,
+        val waPerChat: Int,
+        val waChats: Int,
+    )
+
+    suspend fun budget(): Budget =
+        if (selectedSpec()?.runtime == Runtime.NPU_TENSOR_G5) Budget(4096, 2600, 4, 500, 3, 300, 8, 3)
+        else Budget(MAX_TOKENS, 5200, 5, 1300, 6, 900, 15, 4)
 
     companion object {
         private const val TAG = "EmiLlm"

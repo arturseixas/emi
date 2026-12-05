@@ -3,6 +3,7 @@ package app.emi.core.whatsapp
 import app.emi.core.db.Db
 import app.emi.core.db.exec
 import app.emi.core.db.queryList
+import app.emi.core.db.queryOne
 import java.security.MessageDigest
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -145,6 +146,30 @@ class WhatsAppRepo(private val db: Db) {
             WaMessage(it.getText(0), it.getText(1), it.getText(2), it.getLong(3), it.getText(4))
         }
     }
+
+    /**
+     * Mensagens filtradas por conversa (opcional), período [from, until) e termos (por radical,
+     * sem acento; todos precisam aparecer). Mais recentes primeiro.
+     */
+    fun query(chat: String?, from: Long?, until: Long?, terms: List<String>, limit: Int): List<WaMessage> {
+        val rows = db.read { c ->
+            val args = mutableListOf<Any>()
+            val where = buildList {
+                if (chat != null) { add("chat=?"); args += chat }
+                if (from != null) { add("ts>=?"); args += from }
+                if (until != null) { add("ts<?"); args += until }
+            }
+            val sql = "SELECT chat, sender, text, ts, origin FROM wa_messages" + (if (where.isEmpty()) "" else " WHERE " + where.joinToString(" AND ")) +
+                " ORDER BY ts DESC LIMIT ?"
+            args += if (terms.isEmpty()) limit else 5000
+            c.queryList(sql, *args.toTypedArray()) { WaMessage(it.getText(0), it.getText(1), it.getText(2), it.getLong(3), it.getText(4)) }
+        }
+        if (terms.isEmpty()) return rows
+        val keys = terms.map { fold(it) }
+        return rows.filter { m -> val t = fold(m.text + " " + m.sender); keys.all { t.contains(it) } }.take(limit)
+    }
+
+    fun count(): Int = db.read { c -> c.queryOne("SELECT COUNT(*) FROM wa_messages") { it.getLong(0).toInt() } ?: 0 }
 
     /** Encontra a conversa pelo nome aproximado (sem acento, contém). */
     fun findChat(name: String): String? {

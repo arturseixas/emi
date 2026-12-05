@@ -72,5 +72,6 @@ class AppGraph(val context: Context) {
 
     fun onStart() {
         IndexScheduler.ensurePeriodic(context)
+        if (!app.emi.whatsapp.WaNotificationListener.connected) app.emi.whatsapp.WaBridge.rebind(context)
     }
 }

@@ -239,7 +239,7 @@ private fun MailRead(uid: Long, onBack: () -> Unit, onReply: (MailFull, String) 
             }
             summary?.let {
                 Spacer(Modifier.height(12.dp))
-                Panel(title = "Resumo do Emi", accent = true) { Text(it, style = EmiType.body, color = c.ink) }
+                Panel(title = "Resumo do Emi", accent = true) { app.emi.ui.components.MarkdownText(it) }
             }
             Spacer(Modifier.height(12.dp))
             SelectionContainer { Text(m.body.take(20_000), style = EmiType.body, color = c.inkDim) }
@@ -380,21 +380,27 @@ private fun WhatsAppTab(nav: NavState) {
 
     openChat?.let { chat -> WaChatView(chat, onBack = { openChat = null }); return }
 
-    val capture = settings?.whatsappCapture == true
+    val capture = settings?.whatsappCapture != false
     LazyColumn(contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Panel(title = "Notificações recebidas") {
-                SwitchRow("Guardar mensagens das notificações", "Só texto das notificações do WhatsApp, guardado no celular. Nada é respondido automaticamente.", capture, { on ->
-                    scope.launch { g.settings.setWhatsappCapture(on) }
-                    if (on && !listenerOn) ctx.safeStart(WaBridge.listenerSettingsIntent(ctx))
-                })
-                if (capture && !listenerOn) {
-                    Spacer(Modifier.height(6.dp))
-                    Banner("Falta liberar o acesso às notificações para o Emi.", glyph = Glyph.BELL) {
-                        Key("Abrir ajuste", { ctx.safeStart(WaBridge.listenerSettingsIntent(ctx)) }, compact = true, kind = KeyKind.GHOST)
+                SwitchRow("Guardar mensagens das notificações", "Só o texto das notificações do WhatsApp, guardado no celular. Nada é respondido automaticamente.", capture && listenerOn, { on ->
+                    scope.launch {
+                        g.settings.setWhatsappCapture(on)
+                        if (on) WaBridge.rebind(ctx)
                     }
+                    if (on && !listenerOn) runCatching { WaBridge.openListenerSettings(ctx) }
+                })
+                Spacer(Modifier.height(6.dp))
+                when {
+                    !listenerOn -> Banner("O Android ainda não deu ao Emi o acesso às notificações. Sem ele, nenhuma mensagem chega aqui.", glyph = Glyph.BELL) {
+                        Key("Liberar acesso", { scope.launch { g.settings.setWhatsappCapture(true) }; runCatching { WaBridge.openListenerSettings(ctx) } }, compact = true, kind = KeyKind.PRIMARY)
+                    }
+                    !capture -> Label("Pausado por você · o acesso continua liberado", color = c.warn)
+                    else -> Label("Ativo · mensagens novas (e as que já estão na barra) entram aqui", color = c.ok)
                 }
-                if (capture && listenerOn) Label("Ativo · acesso às notificações liberado", color = c.ok)
+                Spacer(Modifier.height(4.dp))
+                Text("O WhatsApp só mostra notificação quando ele está fechado; mensagens antigas entram pela importação abaixo.", style = EmiType.bodySmall, color = c.inkFaint)
             }
         }
         item {
