@@ -22,12 +22,15 @@ dependencies {
     api(libs.android.mail)
     api(libs.android.activation)
     implementation(libs.jsoup)
+    // ONNX Runtime: a API Java é a mesma no Android (onnxruntime-android, no app) e no desktop (testes).
+    compileOnly(libs.onnxruntime.jvm)
 
     testImplementation(libs.junit)
     testImplementation(libs.truth)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.sqlite.bundled)
     testImplementation(libs.greenmail)
+    testImplementation(libs.onnxruntime.jvm)
 }
 
 // Compila o sqlite-vec como extensão carregável para o host (Linux), só para os testes JVM.

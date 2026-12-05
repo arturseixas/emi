@@ -3,10 +3,12 @@ package app.emi
 import android.Manifest
 import android.app.Application
 import android.app.NotificationManager
+import android.app.SearchManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
 import android.content.pm.ResolveInfo
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
@@ -14,6 +16,7 @@ import android.media.AudioManager
 import android.os.BatteryManager
 import android.os.Looper
 import android.provider.AlarmClock
+import android.provider.MediaStore
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
@@ -26,16 +29,17 @@ import app.emi.agent.UiMessage
 import app.emi.core.agent.TaintTracker
 import app.emi.core.agent.ToolCall
 import app.emi.core.device.DeviceCommands
+import app.emi.device.DeviceControl
 import app.emi.quick.BubbleActivity
 import app.emi.quick.QuickAccess
 import app.emi.quick.QuickActivity
-import app.emi.device.DeviceControl
 import app.emi.voice.Heard
 import app.emi.voice.VoiceController
 import app.emi.voice.VoiceFix
 import app.emi.voice.VoiceInput
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -48,7 +52,6 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowCameraCharacteristics
 import org.robolectric.shadows.ShadowTextToSpeech
-import java.util.Locale
 
 /** Comandos do aparelho, modo de voz e pontos de acesso rápido, no app real (sem modelo). */
 @RunWith(AndroidJUnit4::class)
@@ -173,6 +176,35 @@ class DeviceAndQuickTest {
         val r = ask("abre o spotify")
         assertThat(r.text).isEqualTo("Abrindo Spotify.")
         assertThat(r.extra.handoff).isTrue()
+    }
+
+    @Test
+    fun `tocar musica por nome pede ao Spotify para buscar e tocar`() {
+        val pm = shadowOf(app.packageManager)
+        pm.installPackage(PackageInfo().apply {
+            packageName = "com.spotify.music"
+            applicationInfo = ApplicationInfo().apply { packageName = "com.spotify.music" }
+        })
+        val ri = ResolveInfo().apply {
+            activityInfo = ActivityInfo().apply {
+                packageName = "com.spotify.music"; name = "com.spotify.music.MainActivity"
+                applicationInfo = ApplicationInfo().apply { packageName = "com.spotify.music" }
+            }
+        }
+        pm.addResolveInfoForIntent(Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).setPackage("com.spotify.music"), ri)
+        val r = ask("toca Yellow do Coldplay no Spotify")
+        assertThat(r.text).isEqualTo("Pedi ao Spotify para tocar “Yellow do Coldplay”.")
+        val i = shadowOf(app).nextStartedActivity
+        assertThat(i.action).isEqualTo(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+        assertThat(i.`package`).isEqualTo("com.spotify.music")
+        assertThat(i.getStringExtra(SearchManager.QUERY)).isEqualTo("Yellow do Coldplay")
+    }
+
+    @Test
+    fun `tocar no Spotify sem o app instalado diz isso em vez de prometer`() {
+        val r = ask("toca Coldplay no Spotify")
+        assertThat(r.text).isEqualTo("O Spotify não está instalado neste celular.")
+        assertThat(shadowOf(app).nextStartedActivity).isNull()
     }
 
     @Test

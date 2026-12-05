@@ -1,6 +1,7 @@
 package app.emi.device
 
 import android.app.NotificationManager
+import android.app.SearchManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -8,6 +9,7 @@ import android.hardware.camera2.CameraAccessException
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
+import android.net.Uri
 import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
@@ -18,6 +20,7 @@ import android.view.KeyEvent
 import app.emi.actions.Actions
 import app.emi.core.device.DeviceCommand
 import app.emi.core.device.MediaAction
+import app.emi.core.device.MusicApp
 import app.emi.core.device.RingerMode
 import app.emi.core.device.SettingsPanel
 import app.emi.core.device.VolumeAction
@@ -77,6 +80,7 @@ class DeviceControl(private val context: Context, private val actions: Actions) 
         DeviceCommand.Time -> LocalTime.now().let { t -> Result((if (t.hour == 1) "É " else "São ") + "%d:%02d.".format(t.hour, t.minute)) }
         DeviceCommand.Date -> Result("Hoje é " + ZonedDateTime.now().format(DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM 'de' yyyy", PT)) + ".")
         DeviceCommand.Battery -> battery()
+        is DeviceCommand.PlaySearch -> playSearch(cmd.query, cmd.app)
     }
 
     private fun flashlight(on: Boolean?): Result {
@@ -200,6 +204,52 @@ class DeviceControl(private val context: Context, private val actions: Actions) 
     private fun artigo(p: SettingsPanel) = when (p) {
         SettingsPanel.WIFI -> "o Wi-Fi"; SettingsPanel.BLUETOOTH -> "o Bluetooth"; SettingsPanel.INTERNET -> "os dados e o modo avião"
         SettingsPanel.NFC -> "o NFC"; SettingsPanel.LOCATION -> "a localização"; else -> p.label
+    }
+
+    private fun pkg(app: MusicApp) = when (app) {
+        MusicApp.SPOTIFY -> "com.spotify.music"
+        MusicApp.YOUTUBE_MUSIC -> "com.google.android.apps.youtube.music"
+        MusicApp.DEEZER -> "deezer.android.app"
+        MusicApp.AMAZON_MUSIC -> "com.amazon.mp3"
+        MusicApp.APPLE_MUSIC -> "com.apple.android.music"
+        MusicApp.YOUTUBE -> "com.google.android.youtube"
+    }
+
+    private fun installed(pkg: String) = runCatching { context.packageManager.getPackageInfo(pkg, 0); true }.getOrDefault(false)
+
+    private fun playFromSearch(query: String) = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+        .putExtra(SearchManager.QUERY, query)
+        .putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+
+    private fun resolves(i: Intent) = i.resolveActivity(context.packageManager) != null
+
+    /**
+     * Pede ao app de música para buscar e tocar (MEDIA_PLAY_FROM_SEARCH, o mesmo pedido que os
+     * assistentes usam). O Emi não tem como saber se a música começou: a resposta diz o que foi pedido.
+     */
+    private fun playSearch(query: String, app: MusicApp?): Result {
+        val candidates = (if (app != null) listOf(app) else listOf(MusicApp.SPOTIFY, MusicApp.YOUTUBE_MUSIC, MusicApp.DEEZER, MusicApp.AMAZON_MUSIC, MusicApp.APPLE_MUSIC))
+            .filter { installed(pkg(it)) }
+        if (app != null && candidates.isEmpty()) return Result("O ${app.label} não está instalado neste celular.", ok = false)
+        for (a in candidates) {
+            val i = playFromSearch(query).setPackage(pkg(a))
+            if (resolves(i) && start(i) != null) return Result("Pedi ao ${a.label} para tocar “$query”.", leftApp = true)
+        }
+        // Sem suporte ao pedido de busca: abre a busca do app (falta um toque para tocar).
+        for (a in candidates) {
+            val i = when (a) {
+                MusicApp.SPOTIFY -> Intent(Intent.ACTION_VIEW, Uri.parse("spotify:search:" + Uri.encode(query)))
+                MusicApp.YOUTUBE_MUSIC -> Intent(Intent.ACTION_VIEW, Uri.parse("https://music.youtube.com/search?q=" + Uri.encode(query)))
+                MusicApp.YOUTUBE -> Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(query)))
+                else -> null
+            }?.setPackage(pkg(a)) ?: continue
+            if (start(i) != null) return Result("Abri a busca do ${a.label} por “$query”. Toque no resultado para tocar: esse app não aceita tocar direto por pedido.", leftApp = true)
+        }
+        if (app == null) {
+            val any = playFromSearch(query)
+            if (resolves(any) && start(any) != null) return Result("Pedi ao app de música para tocar “$query”.", leftApp = true)
+        }
+        return Result("Não achei um app de música que aceite pedidos. Instale o Spotify ou o YouTube Music e peça de novo.", ok = false)
     }
 
     private fun battery(): Result {

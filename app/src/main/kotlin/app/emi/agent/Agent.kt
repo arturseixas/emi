@@ -9,6 +9,7 @@ import app.emi.core.agent.PromptBuilder
 import app.emi.core.agent.TaintTracker
 import app.emi.core.agent.ToolCall
 import app.emi.core.agent.ToolCatalog
+import app.emi.core.agent.ClaimCheck
 import app.emi.core.device.DeviceCommands
 import app.emi.device.DeviceControl
 import app.emi.core.mail.OutgoingMail
@@ -181,6 +182,7 @@ class Agent(private val context: Context, private val g: AppGraph) {
                 var flow = g.llm.stream(conversation, userTurn)
                 visible = StringBuilder()
                 var rounds = 0
+                var corrected = false
                 while (true) {
                     val segment = StringBuilder()
                     val calls = mutableListOf<ToolCall>()
@@ -198,6 +200,17 @@ class Agent(private val context: Context, private val g: AppGraph) {
                             calls += it
                             segment.setLength(0)
                         }
+                    }
+                    // Prometeu ou disse que fez algo sem chamar ferramenta: pede para chamar ou admitir.
+                    if (calls.isEmpty() && rounds == 0 && !corrected &&
+                        ClaimCheck.unbacked(segment.toString(), toolsRan = false, hadExternal = ctx.sources.isNotEmpty())
+                    ) {
+                        corrected = true
+                        ctx.trace += "Conferindo a resposta: nada tinha sido executado"
+                        reply = reply.copy(text = visible.toString().trim(), extra = extraOf(ctx))
+                        upsertUi(reply)
+                        flow = g.llm.stream(conversation, ClaimCheck.CORRECTION)
+                        continue
                     }
                     visible.append(segment)
                     if (calls.isEmpty() || rounds >= MAX_TOOL_ROUNDS) break

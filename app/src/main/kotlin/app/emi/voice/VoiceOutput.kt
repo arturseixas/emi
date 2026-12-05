@@ -1,104 +1,110 @@
 package app.emi.voice
 
 import android.content.Context
-import android.media.AudioAttributes
-import android.os.Bundle
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
-import android.speech.tts.Voice
+import app.emi.data.Settings
+import app.emi.models.ModelCatalog
+import app.emi.models.ModelManager
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import java.util.Locale
-import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /**
- * Fala as respostas com o TextToSpeech do Android, só com vozes que funcionam sem internet.
- * Se não houver voz pt-BR instalada no aparelho, avisa (a resposta continua na tela).
+ * Quem fala as respostas: a voz neural (Supertonic 3) quando está baixada e ligada, senão a voz do
+ * Android. Se a neural falhar ao carregar, o que faltava falar passa para a do Android na hora.
  */
-class VoiceOutput(private val context: Context) {
+class VoiceOutput(context: Context, private val models: ModelManager, settings: Settings, scope: CoroutineScope) {
     enum class Status { STARTING, READY, NO_VOICE, FAILED }
+    enum class Engine { NEURAL, SYSTEM }
 
-    private val _status = MutableStateFlow(Status.STARTING)
-    val status: StateFlow<Status> = _status
-    private val _speaking = MutableStateFlow(false)
-    val speaking: StateFlow<Boolean> = _speaking
-    var voiceName: String? = null
-        private set
+    val system = SystemSpeaker(context)
+    val neural = NeuralSpeaker(models)
 
-    private val pending = AtomicInteger(0)
-    private val seq = AtomicInteger(0)
-    private var tts: TextToSpeech? = null
+    @Volatile private var neuralOn = true
+    @Volatile private var neuralVoice = NeuralSpeaker.DEFAULT_VOICE
+    private val _engine = MutableStateFlow(Engine.SYSTEM)
+    /** A voz que vai falar a próxima frase. */
+    val engine: StateFlow<Engine> = _engine
+
+    val status: StateFlow<Status> = combine(system.status, _engine) { s, e -> if (e == Engine.NEURAL) Status.READY else s }
+        .stateIn(scope, SharingStarted.Eagerly, Status.STARTING)
+    val speaking: StateFlow<Boolean> = combine(system.speaking, neural.speaking) { a, b -> a || b }
+        .stateIn(scope, SharingStarted.Eagerly, false)
+
     private var onIdle: (() -> Unit)? = null
 
-    fun ensure() {
-        if (tts != null) return
-        tts = TextToSpeech(context) { code ->
-            if (code != TextToSpeech.SUCCESS) { _status.value = Status.FAILED; return@TextToSpeech }
-            val t = tts ?: return@TextToSpeech
-            t.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-            val voice = pickVoice(t)
-            if (voice != null) {
-                t.voice = voice
-                voiceName = voice.name
-                _status.value = Status.READY
-            } else {
-                _status.value = Status.NO_VOICE
+    init {
+        scope.launch {
+            settings.flow.collect { st ->
+                neuralOn = st.neuralVoice
+                neuralVoice = st.neuralVoiceId
+                neural.configure(st.neuralVoiceId, st.voiceSpeed)
+                pick()
             }
-            t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) { _speaking.value = true }
-                override fun onDone(utteranceId: String?) = finished()
-                @Deprecated("API antiga") override fun onError(utteranceId: String?) = finished()
-                override fun onError(utteranceId: String?, errorCode: Int) = finished()
-                override fun onStop(utteranceId: String?, interrupted: Boolean) = finished()
-            })
         }
+        scope.launch { models.states.collect { pick() } }
+        scope.launch { neural.state.collect { pick() } }
+        neural.onFailed = { texts ->
+            pick()
+            system.ensure()
+            texts.forEach { system.speak(it) }
+        }
+        system.setOnIdle { if (idle) onIdle?.invoke() }
+        neural.setOnIdle { if (idle) onIdle?.invoke() }
     }
 
-    private fun pickVoice(t: TextToSpeech): Voice? = runCatching {
-        t.voices.orEmpty()
-            .filter { it.locale.language == "pt" && !it.isNetworkConnectionRequired && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features }
-            .sortedWith(compareByDescending<Voice> { it.locale.country == "BR" }.thenByDescending { it.quality }.thenBy { it.latency })
-            .firstOrNull()
-    }.getOrNull()
+    private fun pick() {
+        _engine.value = if (neuralOn && neural.available() && neural.state.value != NeuralSpeaker.State.FAILED) Engine.NEURAL else Engine.SYSTEM
+    }
 
-    private fun finished() {
-        if (pending.decrementAndGet() <= 0) {
-            pending.set(0)
-            _speaking.value = false
-            onIdle?.invoke()
-        }
+    val voiceName: String?
+        get() = if (_engine.value == Engine.NEURAL) "Supertonic 3 · " + (ModelCatalog.NEURAL_VOICES.firstOrNull { it.first == neuralVoice }?.second ?: neuralVoice)
+        else system.voiceName
+
+    /** Liga a voz do Android (reserva, leve). A neural só carrega na primeira fala ou em [prepare]. */
+    fun ensure() {
+        system.ensure()
+        pick()
+    }
+
+    /** Modo de voz começando: carrega a voz neural enquanto o usuário fala, para a resposta não esperar. */
+    fun prepare() {
+        ensure()
+        if (_engine.value == Engine.NEURAL) neural.prepare()
     }
 
     /** Põe na fila. Retorna false se não há voz para falar. */
     fun speak(text: String): Boolean {
-        val t = tts ?: return false
-        if (_status.value != Status.READY || text.isBlank()) return false
-        pending.incrementAndGet()
-        _speaking.value = true
-        val params = Bundle().apply { putString(TextToSpeech.Engine.KEY_FEATURE_NETWORK_SYNTHESIS, "false") }
-        val r = t.speak(text, TextToSpeech.QUEUE_ADD, params, "emi-${seq.incrementAndGet()}")
-        if (r != TextToSpeech.SUCCESS) { finished(); return false }
-        return true
+        pick()
+        if (_engine.value == Engine.NEURAL && neural.speak(text)) return true
+        system.ensure()
+        return system.speak(text)
     }
 
-    /** Chamado quando a fila de fala esvazia. */
+    /** Ouve uma voz neural específica (escolha nos ajustes), sem mudar a fila de mais ninguém. */
+    fun preview(voiceId: String, text: String = SAMPLE): Boolean {
+        stop()
+        return neural.speak(text, voiceId)
+    }
+
     fun setOnIdle(callback: (() -> Unit)?) { onIdle = callback }
 
-    val idle: Boolean get() = pending.get() <= 0
+    val idle: Boolean get() = system.idle && neural.idle
 
     fun stop() {
-        tts?.stop()
-        pending.set(0)
-        _speaking.value = false
+        neural.stop()
+        system.stop()
     }
 
     fun shutdown() {
-        tts?.runCatching { stop(); shutdown() }
-        tts = null
-        _status.value = Status.STARTING
+        neural.stop()
+        system.shutdown()
     }
 
     companion object {
-        val PT_BR: Locale = Locale.forLanguageTag("pt-BR")
+        const val SAMPLE = "Oi! Eu sou a Emi. Pode falar comigo quando quiser."
     }
 }

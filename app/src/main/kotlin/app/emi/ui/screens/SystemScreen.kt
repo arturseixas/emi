@@ -88,6 +88,7 @@ import app.emi.ui.theme.EmiType
 import app.emi.ui.toast
 import app.emi.quick.QuickAccess
 import app.emi.voice.VoiceEngines
+import app.emi.voice.NeuralSpeaker
 import app.emi.voice.VoiceOutput
 import app.emi.whatsapp.WaBridge
 import kotlinx.coroutines.Dispatchers
@@ -143,6 +144,7 @@ private fun LazyListScope.modelsSection(st: AppSettings) {
                         ModelKind.LLM -> "Chat, resumos e sugestões. Escolha um."
                         ModelKind.EMBEDDING -> "Busca por significado e por imagem. Opcional."
                         ModelKind.WHISPER -> "Transcreve áudios. Opcional."
+                        ModelKind.VOICE -> "Fala as respostas com voz natural, gerada no aparelho. Opcional."
                     },
                     style = EmiType.bodySmall, color = Emi.colors.inkDim,
                 )
@@ -191,6 +193,7 @@ private fun selectedId(st: AppSettings, kind: ModelKind) = when (kind) {
     ModelKind.LLM -> st.llmModel
     ModelKind.EMBEDDING -> st.embedModel
     ModelKind.WHISPER -> st.whisperModel
+    ModelKind.VOICE -> if (st.neuralVoice) NeuralSpeaker.MODEL_ID else ""
 }
 
 @Composable
@@ -201,7 +204,8 @@ private fun ModelRow(spec: ModelSpec, st: AppSettings) {
     val scope = rememberCoroutineScope()
     val states by g.models.states.collectAsState()
     val state = states[spec.id] ?: ModelState.Missing
-    val selected = selectedId(st, spec.kind) == spec.id
+    // A voz natural só está "em uso" depois de baixada; antes, quem fala é a voz do Android.
+    val selected = selectedId(st, spec.kind) == spec.id && (spec.kind != ModelKind.VOICE || state is ModelState.Ready)
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmUse by remember { mutableStateOf(false) }
     val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -218,6 +222,7 @@ private fun ModelRow(spec: ModelSpec, st: AppSettings) {
             ModelKind.LLM -> { g.settings.setLlm(spec.id); g.llm.unload() }
             ModelKind.EMBEDDING -> { g.settings.setEmbed(spec.id); g.embedder.release(); IndexScheduler.heavyNow(ctx) }
             ModelKind.WHISPER -> { g.settings.setWhisper(spec.id); g.transcriber.release(); IndexScheduler.heavyNow(ctx) }
+            ModelKind.VOICE -> { g.settings.setNeuralVoice(true); g.voiceOut.neural.reset() }
         }
         ctx.toast("${spec.name} selecionado")
     }
@@ -273,7 +278,10 @@ private fun ModelRow(spec: ModelSpec, st: AppSettings) {
             "Apagar",
             onConfirm = {
                 confirmDelete = false
-                when (spec.kind) { ModelKind.LLM -> g.llm.unload(); ModelKind.EMBEDDING -> g.embedder.release(); ModelKind.WHISPER -> g.transcriber.release() }
+                when (spec.kind) {
+                    ModelKind.LLM -> g.llm.unload(); ModelKind.EMBEDDING -> g.embedder.release(); ModelKind.WHISPER -> g.transcriber.release()
+                    ModelKind.VOICE -> g.voiceOut.neural.release()
+                }
                 g.models.delete(spec)
             },
             onDismiss = { confirmDelete = false }, danger = true,
@@ -461,6 +469,13 @@ private fun IndexSection(st: AppSettings) {
             SwitchRow(
                 "Leitura rápida ao perguntar", "Lê até 12 prints ou fotos recentes na hora da pergunta, mesmo fora da tomada",
                 st.quickRead, { scope.launch { g.settings.setQuickRead(it) } },
+            )
+            SwitchRow(
+                "Ler prints novos na hora", "Quando você tira um print, o texto dele é lido em segundos (até 6 por vez, só com bateria acima do nível baixo)",
+                st.readNewScreenshots, { on ->
+                    scope.launch { g.settings.setReadNewScreenshots(on) }
+                    if (on) IndexScheduler.watchScreenshots(ctx) else IndexScheduler.stopWatchingScreenshots(ctx)
+                },
             )
             Spacer(Modifier.height(6.dp))
             Label(if (g.db.vectorsEnabled) "Vetores: sqlite-vec" else "Vetores: varredura em memória (sqlite-vec indisponível)")
@@ -737,26 +752,89 @@ private fun QuickSection(st: AppSettings, onModels: () -> Unit) {
                 else -> Unit
             }
             Spacer(Modifier.height(8.dp))
-            StatusLine(
-                "Voz das respostas",
-                when (tts) {
-                    VoiceOutput.Status.READY -> "Português, no aparelho"
-                    VoiceOutput.Status.NO_VOICE -> "Nenhuma voz em português offline"
-                    VoiceOutput.Status.FAILED -> "Leitura em voz alta indisponível"
-                    VoiceOutput.Status.STARTING -> "verificando…"
-                },
-                tts == VoiceOutput.Status.READY,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (tts == VoiceOutput.Status.NO_VOICE) Key("Instalar voz", { ctx.safeStart(android.content.Intent(android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)) }, kind = KeyKind.SECONDARY, compact = true)
-                if (tts == VoiceOutput.Status.READY) Key("Testar voz", { g.voiceOut.speak("Oi! Pode falar comigo quando quiser.") }, kind = KeyKind.GHOST, compact = true, glyph = Glyph.PLAY)
-            }
+            VoiceReplyPanel(st, tts, onModels)
             Spacer(Modifier.height(6.dp))
             SwitchRow("Falar as respostas", null, st.voiceSpeak, { scope.launch { g.settings.setVoiceSpeak(it) } })
             SwitchRow("Continuar ouvindo", "Depois de responder, ouve de novo até você ficar em silêncio", st.voiceContinuous, { scope.launch { g.settings.setVoiceContinuous(it) } })
             Spacer(Modifier.height(6.dp))
             Text("A fala é reconhecida no aparelho. O Emi não usa reconhecimento online.", style = EmiType.bodySmall, color = c.inkFaint)
         }
+    }
+}
+
+/** Voz das respostas: natural (Supertonic 3) ou a do Android, escolha de voz e velocidade. */
+@Composable
+private fun VoiceReplyPanel(st: AppSettings, tts: VoiceOutput.Status, onModels: () -> Unit) {
+    val g = LocalGraph.current
+    val c = Emi.colors
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val engine by g.voiceOut.engine.collectAsState()
+    val neuralState by g.voiceOut.neural.state.collectAsState()
+    val modelStates by g.models.states.collectAsState()
+    val spec = ModelCatalog.byId(NeuralSpeaker.MODEL_ID)!!
+    val neuralReady = modelStates[spec.id] is ModelState.Ready
+    val neural = engine == VoiceOutput.Engine.NEURAL
+    StatusLine(
+        "Voz das respostas",
+        when {
+            neural -> "Natural · ${g.voiceOut.voiceName?.removePrefix("Supertonic 3 · ")}, gerada no aparelho" +
+                (g.voiceOut.neural.lastRtf?.let { " · 1 s de fala em %.1f s".format(it) } ?: "")
+            tts == VoiceOutput.Status.READY -> "Voz do Android, no aparelho"
+            tts == VoiceOutput.Status.NO_VOICE -> "Nenhuma voz em português offline"
+            tts == VoiceOutput.Status.FAILED -> "Leitura em voz alta indisponível"
+            else -> "verificando…"
+        },
+        neural || tts == VoiceOutput.Status.READY,
+    )
+    if (neuralState == NeuralSpeaker.State.FAILED) {
+        Spacer(Modifier.height(6.dp))
+        Banner("A voz natural não carregou: ${g.voiceOut.neural.lastError ?: "erro desconhecido"}. Por enquanto fala a voz do Android.", glyph = Glyph.WARN, color = c.inkDim) {
+            Key("Tentar de novo", { g.voiceOut.neural.reset(); g.voiceOut.ensure() }, kind = KeyKind.SECONDARY, compact = true)
+        }
+    }
+    if (!neuralReady) {
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Para uma voz mais realista, baixe a voz natural (Supertonic 3, ${fmtBytes(spec.sizeBytes)}). Ela é gerada no aparelho, sem internet.",
+            style = EmiType.bodySmall, color = c.inkDim,
+        )
+        Spacer(Modifier.height(6.dp))
+        Key("Baixar em Modelos", onModels, kind = KeyKind.SECONDARY, compact = true, glyph = Glyph.DOWNLOAD)
+    } else {
+        SwitchRow("Voz natural", if (st.neuralVoice) "Supertonic 3, gerada no aparelho, sem internet" else "Desligada: fala a voz do Android", st.neuralVoice, { on ->
+            scope.launch { g.settings.setNeuralVoice(on); if (on) g.voiceOut.neural.reset() }
+        })
+        if (st.neuralVoice) {
+            listOf("F" to "Feminina", "M" to "Masculina").forEach { (prefix, label) ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(label, style = EmiType.bodySmall, color = c.inkDim, modifier = Modifier.width(78.dp))
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        (1..5).forEach { n ->
+                            val id = "$prefix$n"
+                            Toggle("$n", st.neuralVoiceId == id, {
+                                scope.launch { g.settings.setNeuralVoiceId(id) }
+                                g.voiceOut.preview(id)
+                            })
+                        }
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Ritmo", style = EmiType.bodySmall, color = c.inkDim, modifier = Modifier.width(78.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Calmo" to 0.95f, "Normal" to 1.05f, "Rápido" to 1.2f).forEach { (label, v) ->
+                        Toggle(label, kotlin.math.abs(st.voiceSpeed - v) < 0.01f, { scope.launch { g.settings.setVoiceSpeed(v) } })
+                    }
+                }
+            }
+            Text("Toque num número para ouvir a voz.", style = EmiType.bodySmall, color = c.inkFaint)
+        }
+    }
+    Spacer(Modifier.height(6.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!neural && tts == VoiceOutput.Status.NO_VOICE) Key("Instalar voz", { ctx.safeStart(android.content.Intent(android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)) }, kind = KeyKind.SECONDARY, compact = true)
+        if (neural || tts == VoiceOutput.Status.READY) Key("Testar voz", { g.voiceOut.stop(); g.voiceOut.ensure(); g.voiceOut.speak(VoiceOutput.SAMPLE) }, kind = KeyKind.GHOST, compact = true, glyph = Glyph.PLAY)
     }
 }
 

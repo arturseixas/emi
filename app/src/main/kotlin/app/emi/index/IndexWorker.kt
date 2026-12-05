@@ -2,6 +2,8 @@ package app.emi.index
 
 import android.content.Context
 import android.content.pm.ServiceInfo
+import android.provider.MediaStore
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -15,6 +17,9 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import app.emi.EmiApp
 import app.emi.R
+import app.emi.core.index.Source
+import app.emi.data.IndexSource
+import java.time.Duration
 import java.util.concurrent.TimeUnit
 
 /**
@@ -65,7 +70,50 @@ class IndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
     }
 }
 
+/**
+ * Print novo: o Android acorda este worker quando a galeria muda (gatilho de conteúdo do
+ * JobScheduler, sem ficar rodando à toa). Ele lê só os prints ainda não lidos, no máximo 6 e
+ * por até 20 s (OCR, sem vetores), para a busca achar o print sem esperar o carregador.
+ */
+class NewScreenshotsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    private val graph get() = (applicationContext as EmiApp).graph
+
+    override suspend fun doWork(): Result {
+        val s = graph.settings.current()
+        if (!s.readNewScreenshots) return Result.success()
+        try {
+            if (IndexSource.SCREENSHOTS in s.sources && graph.indexer.hasImagePermission()) {
+                graph.indexer.freshen(setOf(Source.SCREENSHOT), maxRead = 6, budgetMs = 20_000, background = true)
+            }
+        } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
+            Log.w("NewScreenshots", "leitura de prints novos falhou", t)
+        }
+        // O gatilho vale uma vez: arma o próximo, que roda depois deste terminar.
+        IndexScheduler.watchScreenshots(applicationContext, chained = true)
+        return Result.success()
+    }
+}
+
 object IndexScheduler {
+    const val NEW_SCREENSHOTS = "new-screenshots"
+
+    /** Arma a leitura de prints novos: roda quando a galeria muda, com bateria fora do nível baixo. */
+    fun watchScreenshots(context: Context, chained: Boolean = false) {
+        val c = Constraints.Builder()
+            .addContentUriTrigger(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true)
+            .setTriggerContentUpdateDelay(Duration.ofSeconds(3))
+            .setTriggerContentMaxDelay(Duration.ofSeconds(20))
+            .setRequiresBatteryNotLow(true)
+            .build()
+        val req = OneTimeWorkRequestBuilder<NewScreenshotsWorker>().setConstraints(c).build()
+        WorkManager.getInstance(context).enqueueUniqueWork(NEW_SCREENSHOTS, if (chained) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP, req)
+    }
+
+    fun stopWatchingScreenshots(context: Context) {
+        WorkManager.getInstance(context).cancelUniqueWork(NEW_SCREENSHOTS)
+    }
+
     private const val SCAN = "index-scan"
     private const val HEAVY_NOW = "index-heavy-now"
     private const val HEAVY_PERIODIC = "index-heavy-periodic"

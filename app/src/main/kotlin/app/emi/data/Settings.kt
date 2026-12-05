@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -40,6 +41,8 @@ data class AppSettings(
     val searchRegion: String = "br-pt",
     /** Ao perguntar, ler na hora (OCR) até 12 imagens recentes ainda não lidas, mesmo fora do carregador. */
     val quickRead: Boolean = true,
+    /** Print novo na galeria: ler o texto dele logo (OCR leve, até 6 por vez), sem esperar o carregador. */
+    val readNewScreenshots: Boolean = true,
     /** Modo de voz: falar as respostas. */
     val voiceSpeak: Boolean = true,
     /** Modo de voz: voltar a ouvir depois de responder (conversa contínua). */
@@ -48,6 +51,12 @@ data class AppSettings(
     val assistListens: Boolean = true,
     /** Bolha flutuante do Emi por cima dos apps. */
     val bubble: Boolean = false,
+    /** Falar com a voz neural (Supertonic 3) quando ela estiver baixada. */
+    val neuralVoice: Boolean = true,
+    /** Voz neural escolhida (F1…F5, M1…M5). */
+    val neuralVoiceId: String = "F1",
+    /** Velocidade da voz neural (1,05 é a do modelo original). */
+    val voiceSpeed: Float = 1.05f,
 )
 
 class Settings(private val context: Context) {
@@ -65,10 +74,14 @@ class Settings(private val context: Context) {
         val lang = stringPreferencesKey("transcribe_lang")
         val region = stringPreferencesKey("search_region")
         val quickRead = booleanPreferencesKey("quick_read")
+        val readNewShots = booleanPreferencesKey("read_new_screenshots")
         val voiceSpeak = booleanPreferencesKey("voice_speak")
         val voiceContinuous = booleanPreferencesKey("voice_continuous")
         val assistListens = booleanPreferencesKey("assist_listens")
         val bubble = booleanPreferencesKey("bubble")
+        val neuralVoice = booleanPreferencesKey("neural_voice")
+        val neuralVoiceId = stringPreferencesKey("neural_voice_id")
+        val voiceSpeed = floatPreferencesKey("voice_speed")
     }
 
     val flow: Flow<AppSettings> = context.dataStore.data.map { it.toSettings() }
@@ -92,10 +105,14 @@ class Settings(private val context: Context) {
         transcribeLanguage = this[K.lang] ?: "pt",
         searchRegion = this[K.region] ?: "br-pt",
         quickRead = this[K.quickRead] ?: true,
+        readNewScreenshots = this[K.readNewShots] ?: true,
         voiceSpeak = this[K.voiceSpeak] ?: true,
         voiceContinuous = this[K.voiceContinuous] ?: true,
         assistListens = this[K.assistListens] ?: true,
         bubble = this[K.bubble] ?: false,
+        neuralVoice = this[K.neuralVoice] ?: true,
+        neuralVoiceId = this[K.neuralVoiceId] ?: "F1",
+        voiceSpeed = this[K.voiceSpeed] ?: 1.05f,
     )
 
     suspend fun setLlm(id: String) = context.dataStore.edit { it[K.llm] = id }
@@ -114,8 +131,12 @@ class Settings(private val context: Context) {
     suspend fun setUserName(v: String) = context.dataStore.edit { it[K.name] = v.trim() }
     suspend fun setTranscribeLanguage(v: String) = context.dataStore.edit { it[K.lang] = v }
     suspend fun setQuickRead(v: Boolean) = context.dataStore.edit { it[K.quickRead] = v }
+    suspend fun setReadNewScreenshots(v: Boolean) = context.dataStore.edit { it[K.readNewShots] = v }
     suspend fun setVoiceSpeak(v: Boolean) = context.dataStore.edit { it[K.voiceSpeak] = v }
     suspend fun setVoiceContinuous(v: Boolean) = context.dataStore.edit { it[K.voiceContinuous] = v }
     suspend fun setAssistListens(v: Boolean) = context.dataStore.edit { it[K.assistListens] = v }
     suspend fun setBubble(v: Boolean) = context.dataStore.edit { it[K.bubble] = v }
+    suspend fun setNeuralVoice(v: Boolean) = context.dataStore.edit { it[K.neuralVoice] = v }
+    suspend fun setNeuralVoiceId(v: String) = context.dataStore.edit { it[K.neuralVoiceId] = v }
+    suspend fun setVoiceSpeed(v: Float) = context.dataStore.edit { it[K.voiceSpeed] = v }
 }

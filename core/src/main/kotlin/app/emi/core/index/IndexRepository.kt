@@ -75,6 +75,7 @@ class IndexRepository(private val db: Db, private val clock: () -> Long = System
         val ids = c.queryList("SELECT id FROM chunks WHERE item_id=?", itemId) { it.getLong(0) }
         for (cid in ids) {
             c.exec("DELETE FROM chunks_fts WHERE rowid=?", cid)
+            c.exec("DELETE FROM chunks_tri WHERE rowid=?", cid)
             if (db.vectorsEnabled) c.exec("DELETE FROM vec_chunks WHERE rowid=?", cid)
         }
         c.exec("DELETE FROM chunks WHERE item_id=?", itemId)
@@ -91,7 +92,8 @@ class IndexRepository(private val db: Db, private val clock: () -> Long = System
                 itemId, i, ch.kind.id, ch.text, ch.page, ch.startMs, ch.endMs,
             )
             val cid = c.lastInsertId()
-            c.exec("INSERT INTO chunks_fts(rowid, text, title) VALUES(?,?,?)", cid, ch.text, itemTitle)
+            c.exec("INSERT INTO chunks_fts(rowid, text, title) VALUES(?,?,?)", cid, SearchText.forIndex(ch.text), itemTitle)
+            c.exec("INSERT INTO chunks_tri(rowid, text) VALUES(?,?)", cid, SearchText.forTrigram(ch.text))
         }
     }
 

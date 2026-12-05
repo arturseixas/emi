@@ -65,7 +65,7 @@ class VoiceController(
         input?.cancel(); input = null
         follow?.cancel()
         awaitingIdle = false
-        out.ensure()
+        out.prepare()
         out.stop()
         _state.value = State(Phase.PREPARING)
         scope.launch(Dispatchers.Main.immediate) {
@@ -131,7 +131,7 @@ class VoiceController(
     private fun ask(text: String, s: Int) {
         _state.value = State(Phase.THINKING, heard = text)
         // Música: devolve o áudio antes, para o comando de tocar/pausar valer depois que o Emi sair do caminho.
-        if (DeviceCommands.parse(text) is DeviceCommand.Media) abandonFocus()
+        DeviceCommands.parse(text).let { if (it is DeviceCommand.Media || it is DeviceCommand.PlaySearch) abandonFocus() }
         val before = g.agent.messages.value.lastOrNull()?.id ?: 0L
         if (g.agent.busy.value) g.agent.stop()
         g.agent.send(text, web(), spoken = true)
@@ -186,11 +186,14 @@ class VoiceController(
         val again = g.settings.current().voiceContinuous && spoke && !waiting && final.extra.error == null
         if (spoke && !out.idle) {
             awaitingIdle = true
-            out.setOnIdle {
+            val done = {
                 scope.launch(Dispatchers.Main.immediate) {
                     if (awaitingIdle && s == session) { awaitingIdle = false; afterReply(again, waiting) }
                 }
+                Unit
             }
+            out.setOnIdle(done)
+            if (out.idle) done() // terminou entre a conferência e o registro
         } else afterReply(again, waiting)
     }
 

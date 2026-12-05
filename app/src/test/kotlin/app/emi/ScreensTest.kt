@@ -22,6 +22,9 @@ import kotlinx.coroutines.SupervisorJob
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -235,6 +238,36 @@ class ScreensTest {
     @Test fun sistemaVozAtalhos() {
         show(); tab("SISTEMA"); chip("Voz e atalhos"); waitText("Começar ouvindo")
         compose.onRoot().captureRoboImage(out("18_sistema_voz_atalhos"))
+    }
+
+    /** Voz natural "baixada": arquivos esparsos com o tamanho certo e o marcador de conferência. */
+    private fun fakeVoiceModel(on: Boolean) {
+        val s = app.emi.models.ModelCatalog.byId(app.emi.voice.NeuralSpeaker.MODEL_ID)!!
+        if (!on) { g.models.delete(s); return }
+        s.parts.forEach { p ->
+            val f = g.models.fileFor(s, p)
+            f.parentFile!!.mkdirs()
+            java.io.RandomAccessFile(f, "rw").use { it.setLength(p.sizeBytes) }
+        }
+        java.io.File(g.models.dir, s.file + ".sha256").writeText(s.verifyTag)
+        g.models.refresh(s.id)
+    }
+
+    @Test fun sistemaVozNatural() {
+        fakeVoiceModel(true)
+        try {
+            show(); tab("SISTEMA"); chip("Voz e atalhos"); waitText("Ritmo")
+            compose.onNodeWithText("Testar voz").performScrollTo()
+            compose.waitForIdle()
+            compose.onRoot().captureRoboImage(out("23_sistema_voz_natural"))
+        } finally { fakeVoiceModel(false) }
+    }
+
+    @Test fun sistemaModelosVoz() {
+        show(); tab("SISTEMA")
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Supertonic 3"))
+        waitText("Baixar 401 MB")
+        compose.onRoot().captureRoboImage(out("24_sistema_modelo_voz"))
     }
 
     /** A folha por cima de outro app (aqui, um fundo neutro no lugar do app aberto). */

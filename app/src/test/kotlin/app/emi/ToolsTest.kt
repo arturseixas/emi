@@ -53,6 +53,16 @@ class ToolsTest {
     }
 
     @Test
+    fun `valor que nao existe volta como parecido e o modelo e avisado`() = runBlocking {
+        ex.execute(call("create_note", """{"title":"Comprovante","body":"Pix enviado Valor R$ 80,00 para João Lima"}"""), ctx())
+        val exact = ex.execute(call("search_local", """{"query":"pix de 80 reais"}"""), ctx())
+        assertThat(exact).contains("João Lima")
+        assertThat(exact).doesNotContain("Nenhum item tem todos os termos")
+        val miss = ex.execute(call("search_local", """{"query":"pix de 999 reais"}"""), ctx())
+        assertThat(miss).contains("Nenhum item tem todos os termos (nenhum tem 999)")
+    }
+
+    @Test
     fun `whatsapp agenda alarme e lembrete viram cartoes e nada abre sozinho`() = runBlocking {
         val c = ctx()
         ex.execute(call("whatsapp_prepare", """{"text":"Chego às 20h","chat":"Mãe"}"""), c)

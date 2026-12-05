@@ -38,7 +38,7 @@ class ModelManager(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val wm get() = WorkManager.getInstance(context)
 
-    private val _states = MutableStateFlow(ModelCatalog.ALL.associate { it.id to diskState(it) })
+    private val _states = MutableStateFlow(ModelCatalog.all().associate { it.id to diskState(it) })
     val states: StateFlow<Map<String, ModelState>> = _states
 
     init {
@@ -47,35 +47,44 @@ class ModelManager(private val context: Context) {
         }
     }
 
+    /** O arquivo do modelo ou, num modelo de várias partes, a pasta dele. */
     fun fileFor(spec: ModelSpec) = File(dir, spec.file)
     fun partFor(spec: ModelSpec) = File(dir, spec.file + ".part")
+    fun fileFor(spec: ModelSpec, part: ModelFile) = File(fileFor(spec), part.path)
     private fun markerFor(spec: ModelSpec) = File(dir, spec.file + ".sha256")
+
+    /** Bytes já baixados (partes prontas + a que está em andamento). */
+    fun bytesOnDisk(spec: ModelSpec): Long = if (!spec.isBundle) partFor(spec).length() else spec.parts.sumOf { p ->
+        val f = fileFor(spec, p)
+        if (f.length() == p.sizeBytes) p.sizeBytes else File(f.path + ".part").length()
+    }
 
     fun isReady(spec: ModelSpec): Boolean = diskState(spec) is ModelState.Ready
     fun readyFile(id: String): File? = ModelCatalog.byId(id)?.takeIf { isReady(it) }?.let { fileFor(it) }
 
     private fun diskState(spec: ModelSpec): ModelState {
         val f = fileFor(spec)
-        val ok = f.exists() && f.length() == spec.sizeBytes && markerFor(spec).takeIf { it.exists() }?.readText()?.trim() == spec.sha256
+        val marked = markerFor(spec).takeIf { it.exists() }?.readText()?.trim() == spec.verifyTag
+        val ok = marked && if (spec.isBundle) spec.parts.all { fileFor(spec, it).length() == it.sizeBytes } else f.exists() && f.length() == spec.sizeBytes
         return if (ok) ModelState.Ready(f) else ModelState.Missing
     }
 
     fun refresh(id: String? = null) {
-        _states.update { cur -> cur.toMutableMap().apply { ModelCatalog.ALL.filter { id == null || it.id == id }.forEach { put(it.id, diskState(it)) } } }
+        _states.update { cur -> cur.toMutableMap().apply { ModelCatalog.all().filter { id == null || it.id == id }.forEach { put(it.id, diskState(it)) } } }
     }
 
     private fun onWork(infos: List<WorkInfo>) {
         val byModel = infos.groupBy { info -> info.tags.firstOrNull { it.startsWith("model:") }?.removePrefix("model:") }
         _states.update { cur ->
             val next = cur.toMutableMap()
-            for (spec in ModelCatalog.ALL) {
+            for (spec in ModelCatalog.all()) {
                 val latest = byModel[spec.id]?.maxByOrNull { if (it.state.isFinished) 0 else 1 } ?: continue
                 next[spec.id] = when (latest.state) {
                     WorkInfo.State.RUNNING -> ModelState.Downloading(
-                        latest.progress.getLong(ModelDownloadWorker.DONE, partFor(spec).length()),
+                        latest.progress.getLong(ModelDownloadWorker.DONE, bytesOnDisk(spec)),
                         spec.sizeBytes, waiting = false, verifying = latest.progress.getBoolean(ModelDownloadWorker.VERIFYING, false),
                     )
-                    WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> ModelState.Downloading(partFor(spec).length(), spec.sizeBytes, waiting = true)
+                    WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> ModelState.Downloading(bytesOnDisk(spec), spec.sizeBytes, waiting = true)
                     WorkInfo.State.FAILED -> latest.outputData.getString(ModelDownloadWorker.ERROR)?.let { ModelState.Failed(it) } ?: diskState(spec)
                     else -> diskState(spec)
                 }
@@ -97,7 +106,7 @@ class ModelManager(private val context: Context) {
             .addTag(TAG).addTag("model:${spec.id}")
             .build()
         wm.enqueueUniqueWork("model-${spec.id}", ExistingWorkPolicy.KEEP, req)
-        _states.update { it + (spec.id to ModelState.Downloading(partFor(spec).length(), spec.sizeBytes, waiting = true)) }
+        _states.update { it + (spec.id to ModelState.Downloading(bytesOnDisk(spec), spec.sizeBytes, waiting = true)) }
     }
 
     fun cancel(spec: ModelSpec) {
@@ -108,11 +117,13 @@ class ModelManager(private val context: Context) {
     /** Apaga o modelo do aparelho (a UI confirma antes). */
     fun delete(spec: ModelSpec) {
         wm.cancelUniqueWork("model-${spec.id}")
-        fileFor(spec).delete(); partFor(spec).delete(); markerFor(spec).delete()
+        markerFor(spec).delete()
+        if (spec.isBundle) fileFor(spec).deleteRecursively() else fileFor(spec).delete()
+        partFor(spec).delete()
         refresh(spec.id)
     }
 
-    fun storageUsed(): Long = dir.listFiles()?.sumOf { it.length() } ?: 0L
+    fun storageUsed(): Long = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
     /** Espaço que o Android consegue liberar para o app (inclui caches que ele pode limpar). */
     fun freeSpace(): Long = runCatching {
         val sm = context.getSystemService(android.os.storage.StorageManager::class.java)
@@ -149,7 +160,7 @@ class ModelManager(private val context: Context) {
             val dest = fileFor(spec)
             dest.delete()
             check(tmp.renameTo(dest)) { "Falha ao mover o arquivo" }
-            markerFor(spec).writeText(spec.sha256)
+            markerFor(spec).writeText(spec.verifyTag)
             partFor(spec).delete()
             refresh(spec.id)
             spec
@@ -157,7 +168,7 @@ class ModelManager(private val context: Context) {
     }
 
     internal fun markVerified(spec: ModelSpec) {
-        markerFor(spec).writeText(spec.sha256)
+        markerFor(spec).writeText(spec.verifyTag)
         refresh(spec.id)
     }
 

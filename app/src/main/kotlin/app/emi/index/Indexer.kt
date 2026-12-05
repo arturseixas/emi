@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.MediaStore
 import android.util.Log
 import app.emi.AppGraph
 import app.emi.core.db.Note
@@ -82,6 +83,7 @@ class Indexer(private val context: Context, private val g: AppGraph) {
 
     /** Varredura das imagens (só metadados, leve). */
     private fun scanImages(s: app.emi.data.AppSettings): Int {
+        val gen = mediaGeneration() // antes da varredura: o que mudar durante ela conta na próxima
         var pending = 0
         if (hasImagePermission() && (IndexSource.PHOTOS in s.sources || IndexSource.SCREENSHOTS in s.sources)) {
             val all = MediaScanner.images(context)
@@ -92,10 +94,27 @@ class Indexer(private val context: Context, private val g: AppGraph) {
             if (IndexSource.SCREENSHOTS !in s.sources) sync(Source.SCREENSHOT, emptyList())
         }
         lastImageScan = System.currentTimeMillis()
+        lastGeneration = gen
         return pending
     }
 
     @Volatile private var lastImageScan = 0L
+    @Volatile private var lastGeneration: Long? = null
+
+    /** Contador de mudanças da galeria (MediaStore): muda quando entra, sai ou muda qualquer mídia. */
+    private fun mediaGeneration(): Long? = runCatching {
+        MediaStore.getExternalVolumeNames(context).sumOf { MediaStore.getGeneration(context, it) }
+    }.getOrNull()
+
+    /**
+     * Precisa varrer as imagens de novo? Sim se a galeria mudou desde a última varredura (um print
+     * tirado agora já entra na busca seguinte). Sem o contador, a cada minuto.
+     */
+    private fun imagesStale(): Boolean {
+        if (lastImageScan == 0L) return true
+        val gen = mediaGeneration()
+        return if (gen != null && lastGeneration != null) gen != lastGeneration else System.currentTimeMillis() - lastImageScan > 60_000
+    }
 
     /** Força a próxima busca a varrer as imagens de novo (ex.: fonte acabou de ser ligada). */
     fun invalidateImageScan() { lastImageScan = 0L }
@@ -107,7 +126,7 @@ class Indexer(private val context: Context, private val g: AppGraph) {
      * as imagens mais recentes ainda não lidas das fontes pedidas, no máximo [maxRead] e por poucos
      * segundos. Assim um print novo já responde; a leitura completa continua só com o carregador.
      */
-    suspend fun freshen(sources: Set<Source>, maxRead: Int = 12, budgetMs: Long = 9_000): Freshness {
+    suspend fun freshen(sources: Set<Source>, maxRead: Int = 12, budgetMs: Long = 9_000, background: Boolean = false): Freshness {
         val s = g.settings.current()
         val wantImages = sources.filter { it.isImage }
         val off = buildList {
@@ -119,10 +138,10 @@ class Indexer(private val context: Context, private val g: AppGraph) {
         val noPermission = wantImages.isNotEmpty() && !hasImagePermission()
         var read = 0
         var busy = false
-        if (wantImages.isNotEmpty() && !noPermission && s.quickRead) {
+        if (wantImages.isNotEmpty() && !noPermission && (s.quickRead || background)) {
             if (!mutex.tryLock()) busy = true // indexação pesada rodando agora: ela já lê os mais recentes primeiro
             else try {
-                if (System.currentTimeMillis() - lastImageScan > 60_000) runCatching { scanImages(s) }.onFailure { Log.w(TAG, "varredura rápida falhou", it) }
+                if (imagesStale()) runCatching { scanImages(s) }.onFailure { Log.w(TAG, "varredura rápida falhou", it) }
                 val t0 = System.currentTimeMillis()
                 for (item in g.index.pending(wantImages, maxRead)) {
                     if (System.currentTimeMillis() - t0 > budgetMs) break
@@ -212,12 +231,12 @@ class Indexer(private val context: Context, private val g: AppGraph) {
     }
 
     private suspend fun imageChunks(item: Item, uri: Uri): List<NewChunk> {
-        val bmp = Images.decode(context.contentResolver, uri, 2048)
-        val text = try { ocr.recognize(bmp) } finally { bmp.recycle() }
+        val read = ocr.readImage(context.contentResolver, uri)
         val when_ = dateFmt.format(Date(item.createdAt))
         val folder = item.meta["bucket"].orEmpty()
-        val meta = "${item.source.label} de $when_${if (folder.isNotBlank()) " · pasta $folder" else ""} · ${item.title}"
-        return listOf(NewChunk(ChunkKind.META, meta)) + Chunker.split(text).map { NewChunk(ChunkKind.OCR, it) }
+        val meta = "${item.source.label} de $when_${if (folder.isNotBlank()) " · pasta $folder" else ""} · ${item.title}" +
+            (if (read.truncated) " · imagem muito longa: só o começo foi lido" else "")
+        return listOf(NewChunk(ChunkKind.META, meta)) + Chunker.split(read.text).map { NewChunk(ChunkKind.OCR, it) }
     }
 
     private suspend fun audioChunks(item: Item, uri: Uri, shouldStop: () -> Boolean): List<NewChunk> {

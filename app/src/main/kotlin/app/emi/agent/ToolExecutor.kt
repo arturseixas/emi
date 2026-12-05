@@ -13,6 +13,7 @@ import app.emi.core.index.ChunkKind
 import app.emi.core.index.ItemStatus
 import app.emi.core.index.LocalQuery
 import app.emi.core.index.QueryParser
+import app.emi.core.index.SearchText
 import app.emi.data.IndexSource
 import app.emi.core.index.Source
 import app.emi.core.time.DateParsing
@@ -120,6 +121,11 @@ class ToolExecutor(private val g: AppGraph) {
             if (fresh.pending > 0) add("${fresh.pending} itens dessas fontes ainda não foram lidos (OCR/transcrição); a leitura completa roda com o celular carregando.")
             if (fresh.busyIndexing) add("A indexação está rodando agora; tente de novo em alguns minutos para resultados mais completos.")
             if (hits.isEmpty()) add("Nada encontrado com esses critérios.")
+            else if (q.terms.isNotEmpty() && hits.none { it.exact }) {
+                val nums = SearchText.queryNumbers(q.raw)
+                add("Nenhum item tem todos os termos" + (if (nums.isNotEmpty()) " (nenhum tem ${nums.joinToString(" nem ")})" else "") +
+                    ". Estes são só parecidos: diga isso ao usuário e não trate como o que ele pediu.")
+            }
         }
         offerSourceFix(q, fresh, ctx)
         ctx.trace += "Buscou no celular: ${q.describe().ifBlank { "\"${q.raw}\"" }} (${refs.size})"
@@ -497,7 +503,8 @@ class ToolExecutor(private val g: AppGraph) {
     private fun device(call: ToolCall, ctx: TurnCtx): String {
         val command = call.str("command") ?: return "Faltou command."
         val cmd = app.emi.core.device.DeviceCommands.parse(command)
-            ?: return "Comando não reconhecido. Dá para: lanterna, timer, alarme, música, volume, silencioso, câmera, painéis de Wi-Fi, Bluetooth e brilho, abrir apps."
+            ?: return "NÃO EXECUTADO: \"$command\" não é um comando que o app sabe fazer. Diga ao usuário que você não consegue fazer isso e sugira algo possível. " +
+                "Comandos possíveis: lanterna, timer, alarme, tocar/pausar/pular música, tocar uma música ou artista por nome (Spotify, YouTube Music), volume, silencioso/vibrar, câmera, abrir apps, painéis de Wi-Fi/Bluetooth/brilho, bateria."
         if (ctx.taint.tainted) {
             ctx.actions += UiAction(UUID.randomUUID().toString(), "device", command, "Comando no celular", command, false, "Executar", warning = taintWarning(ctx))
             return "Cartão mostrado. O comando só roda quando o usuário tocar."

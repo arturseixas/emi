@@ -70,7 +70,7 @@ object ToolCatalog {
         Risk.READ, group = ToolSpec.Group.LOCAL,
     )
     val WEB_SEARCH = ToolSpec(
-        "web_search", "Pesquisa na internet (DuckDuckGo).",
+        "web_search", "Pesquisa na internet.",
         listOf(Param("query", "string", "Termos.")), Risk.READ, needsNetwork = true, group = ToolSpec.Group.WEB,
     )
     val READ_WEBPAGE = ToolSpec(
@@ -107,7 +107,7 @@ object ToolCatalog {
         listOf(Param("title", "string", "Título."), Param("body", "string", "Texto.")), Risk.CREATE, group = ToolSpec.Group.FILES,
     )
     val EMAIL_SEARCH = ToolSpec(
-        "email_search", "Busca emails no Gmail (não marca como lido).",
+        "email_search", "Busca no Gmail (não marca como lido).",
         listOf(
             Param("query", "string", "Palavra; vazio = recentes.", required = false),
             Param("days", "integer", "Últimos N dias.", required = false),
@@ -177,8 +177,8 @@ object ToolCatalog {
         listOf(Param("name", "string", "Nome do app.")), Risk.READ, group = ToolSpec.Group.ACTIONS,
     )
     val DEVICE = ToolSpec(
-        "device", "Lanterna, timer, alarme, música, volume, silencioso, câmera, Wi-Fi, Bluetooth, brilho.",
-        listOf(Param("command", "string", "Ex.: \"liga a lanterna\".")),
+        "device", "Lanterna, timer, alarme, música (tocar por nome), volume, silencioso, câmera, Wi-Fi, Bluetooth, brilho.",
+        listOf(Param("command", "string", "Ex.: \"toca Coldplay no Spotify\".")),
         Risk.DEVICE, group = ToolSpec.Group.ACTIONS,
     )
 

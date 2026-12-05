@@ -20,6 +20,8 @@ class SearchEngine(private val db: Db, private val repo: IndexRepository) {
         val score: Double,
         val via: Set<Via>,
         val snippet: String,
+        /** Tem todos os termos do pedido (por palavra ou pedaço de texto). Falso = só parecido. */
+        val exact: Boolean = true,
     )
 
     private data class Ranked(val itemId: Long, val chunkId: Long?, val rank: Int)
@@ -89,6 +91,8 @@ class SearchEngine(private val db: Db, private val repo: IndexRepository) {
         }
         val stems = q.terms.map { QueryParser.stem(it) }.filter { it.isNotBlank() }
         val strict = buildStrictFts(stems, q.appHints)?.let { keywordHitsIn(it, sources, q.from, q.until, perList) }.orEmpty()
+        // Sem correspondência por palavra: procura os mesmos termos como pedaços de texto (OCR que grudou palavras).
+        val partial = if (strict.isEmpty()) buildTrigram(stems, q.appHints)?.let { trigramHitsIn(it, sources, q.from, q.until, perList) }.orEmpty() else emptyList()
         val relaxed = if (strict.isEmpty() && stems.size + (if (q.appHints.isEmpty()) 0 else 1) > 1) {
             buildAnyFts(stems + q.appHints)?.let { keywordHitsIn(it, sources, q.from, q.until, perList) }.orEmpty()
         } else emptyList()
@@ -116,10 +120,11 @@ class SearchEngine(private val db: Db, private val repo: IndexRepository) {
             }
         }
         addList(strict, Via.KEYWORD, 2.0)
+        addList(partial, Via.KEYWORD, 1.4)
         addList(relaxed, Via.KEYWORD, 0.7)
         dated.forEachIndexed { i, l -> addList(l, if (i == 0) Via.TEXT_VECTOR else Via.IMAGE_VECTOR, 1.0) }
 
-        val strictIds = strict.map { it.itemId }.toSet()
+        val strictIds = strict.ifEmpty { partial }.map { it.itemId }.toSet()
         val byScore = acc.entries.sortedByDescending { it.value.score }.map { it.key }
         val ordered = when {
             strictIds.isEmpty() -> byScore
@@ -127,17 +132,23 @@ class SearchEngine(private val db: Db, private val repo: IndexRepository) {
             q.newestFirst -> { val created = repo.createdAt(strictIds); strictIds.sortedByDescending { created[it] ?: 0L } }
             else -> byScore.filter { it in strictIds } + byScore.filter { it !in strictIds }.take(1)
         }
-        val marks = stems + q.appHints
+        val marks = stems.flatMap { SearchText.expand(it) } + q.appHints
         return ordered.take(limit).mapNotNull { id ->
             val item = repo.get(id) ?: return@mapNotNull null
             val a = acc.getValue(id)
             val chunks = repo.chunks(id)
             val chunk = a.chunk?.let { cid -> chunks.firstOrNull { it.id == cid } } ?: chunks.firstOrNull { it.kind != ChunkKind.META } ?: chunks.firstOrNull()
-            Hit(item, chunk, a.score, a.via, snippet(chunk?.text.orEmpty(), marks))
+            Hit(item, chunk, a.score, a.via, snippet(chunk?.text.orEmpty(), marks), exact = stems.isEmpty() && q.appHints.isEmpty() || id in strictIds)
         }
     }
 
-    private fun keywordHitsIn(ftsQuery: String, sources: Set<Source>, from: Long?, until: Long?, k: Int): List<Ranked> = db.read { c ->
+    private fun keywordHitsIn(ftsQuery: String, sources: Set<Source>, from: Long?, until: Long?, k: Int): List<Ranked> =
+        matchIn("chunks_fts", "bm25(chunks_fts, 1.0, 0.6)", ftsQuery, sources, from, until, k)
+
+    private fun trigramHitsIn(query: String, sources: Set<Source>, from: Long?, until: Long?, k: Int): List<Ranked> =
+        matchIn("chunks_tri", "bm25(chunks_tri)", query, sources, from, until, k)
+
+    private fun matchIn(table: String, order: String, ftsQuery: String, sources: Set<Source>, from: Long?, until: Long?, k: Int): List<Ranked> = db.read { c ->
         val placeholders = sources.joinToString(",") { "?" }
         val args = mutableListOf<Any>(ftsQuery)
         args.addAll(sources.map { it.id })
@@ -147,10 +158,10 @@ class SearchEngine(private val db: Db, private val repo: IndexRepository) {
         }
         args += k
         c.queryList(
-            """SELECT f.rowid, ch.item_id FROM chunks_fts f
+            """SELECT f.rowid, ch.item_id FROM $table f
                JOIN chunks ch ON ch.id = f.rowid JOIN items i ON i.id = ch.item_id
-               WHERE chunks_fts MATCH ? AND i.source IN ($placeholders)$dateSql
-               ORDER BY bm25(chunks_fts, 1.0, 0.6) LIMIT ?""",
+               WHERE $table MATCH ? AND i.source IN ($placeholders)$dateSql
+               ORDER BY $order LIMIT ?""",
             *args.toTypedArray(),
         ) { it.getLong(1) to it.getLong(0) }
     }.mapIndexed { i, (itemId, chunkId) -> Ranked(itemId, chunkId, i + 1) }
@@ -237,16 +248,39 @@ class SearchEngine(private val db: Db, private val repo: IndexRepository) {
             return terms.joinToString(" OR ") { "\"" + it.replace("\"", "") + "\"*" }
         }
 
-        private fun ftsTerm(t: String): String = "\"" + t.replace("\"", "") + "\"*"
+        /** Termo entre aspas, por prefixo; números só inteiros ("50" não acha "500"). */
+        private fun ftsTerm(t: String): String = "\"" + t.replace("\"", "") + "\"" + if (t.all { it.isDigit() }) "" else "*"
 
-        /** Todos os termos (por radical) e, se houver, pelo menos uma pista do app. */
+        private fun group(stem: String): String {
+            val forms = SearchText.expand(stem)
+            return if (forms.size == 1) ftsTerm(stem) else forms.joinToString(" OR ", "(", ")") { ftsTerm(it) }
+        }
+
+        /** Todos os termos (por radical, cada um com seus equivalentes) e, se houver, pelo menos uma pista do app. */
         fun buildStrictFts(stems: List<String>, appHints: List<String>): String? {
-            val parts = stems.map { ftsTerm(it) }.toMutableList()
+            val parts = stems.map { group(it) }.toMutableList()
             if (appHints.isNotEmpty()) parts += appHints.joinToString(" OR ", "(", ")") { ftsTerm(it) }
             return parts.takeIf { it.isNotEmpty() }?.joinToString(" AND ")
         }
 
-        fun buildAnyFts(terms: List<String>): String? = terms.filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.joinToString(" OR ") { ftsTerm(it) }
+        fun buildAnyFts(terms: List<String>): String? = terms.filter { it.isNotBlank() }.flatMap { SearchText.expand(it) }.distinct()
+            .takeIf { it.isNotEmpty() }?.joinToString(" OR ") { ftsTerm(it) }
+
+        /**
+         * Consulta no índice de trigramas: cada termo (com equivalentes) como pedaço de texto. Termos com
+         * menos de 3 letras não entram (trigramas não os acham); sem nenhum termo útil, null.
+         */
+        fun buildTrigram(stems: List<String>, appHints: List<String>): String? {
+            fun q(t: String) = "\"" + t.replace("\"", "") + "\""
+            val parts = stems.filter { it.length >= 3 }.map { st ->
+                val forms = SearchText.expand(st).filter { it.length >= 3 }
+                if (forms.size == 1) q(forms[0]) else forms.joinToString(" OR ", "(", ")") { q(it) }
+            }.toMutableList()
+            if (parts.isEmpty()) return null
+            val hints = appHints.filter { it.length >= 3 }
+            if (hints.isNotEmpty()) parts += hints.joinToString(" OR ", "(", ")") { q(it) }
+            return parts.joinToString(" AND ")
+        }
 
         fun cosineDistance(a: FloatArray, b: FloatArray): Double {
             if (a.size != b.size) return 2.0

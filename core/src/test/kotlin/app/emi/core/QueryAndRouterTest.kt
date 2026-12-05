@@ -20,7 +20,7 @@ class QueryAndRouterTest {
         val q = QueryParser.parse("Qual o valor do último Pix que aparece nos meus prints?", now)
         assertThat(q.sources).containsExactly(Source.SCREENSHOT)
         assertThat(q.newestFirst).isTrue()
-        assertThat(q.terms).containsExactly("valor", "pix").inOrder()
+        assertThat(q.terms).containsExactly("pix") // "valor" é o que se pergunta, não precisa estar escrito
         assertThat(q.app).isNull()
         assertThat(q.listOnly).isFalse()
     }

@@ -11,6 +11,7 @@ import app.emi.core.device.DeviceCommand.Timer
 import app.emi.core.device.DeviceCommand.Volume
 import app.emi.core.device.DeviceCommands
 import app.emi.core.device.MediaAction
+import app.emi.core.device.MusicApp
 import app.emi.core.device.RingerMode
 import app.emi.core.device.SettingsPanel
 import app.emi.core.device.VolumeAction
@@ -76,7 +77,17 @@ class DeviceCommandsTest {
         assertThat(p("próxima música")).isEqualTo(Media(MediaAction.NEXT))
         assertThat(p("pula")).isEqualTo(Media(MediaAction.NEXT))
         assertThat(p("música anterior")).isEqualTo(Media(MediaAction.PREVIOUS))
-        assertThat(p("toca Coldplay no Spotify")).isNull()
+        assertThat(p("toca Coldplay no Spotify")).isEqualTo(DeviceCommand.PlaySearch("Coldplay", MusicApp.SPOTIFY))
+        assertThat(p("Ei Emi, toca Yellow do Coldplay")).isEqualTo(DeviceCommand.PlaySearch("Yellow do Coldplay"))
+        assertThat(p("quero ouvir a playlist de treino no YouTube Music")).isEqualTo(DeviceCommand.PlaySearch("playlist de treino", MusicApp.YOUTUBE_MUSIC))
+        assertThat(p("coloca Anitta no Spotify pra tocar")).isEqualTo(DeviceCommand.PlaySearch("Anitta", MusicApp.SPOTIFY))
+        assertThat(p("bota uma música do Djavan")).isEqualTo(DeviceCommand.PlaySearch("Djavan"))
+        assertThat(p("toca Águas de Março")).isEqualTo(DeviceCommand.PlaySearch("Águas de Março"))
+        assertThat(p("coloca um lembrete para amanhã")).isNull()
+        assertThat(p("coloca na agenda reunião amanhã")).isNull()
+        assertThat(p("toca o alarme")).isNull()
+        assertThat(p("quero escutar o áudio da Ana")).isNull()
+        assertThat(p("pode tocar Coldplay?")).isEqualTo(DeviceCommand.PlaySearch("Coldplay"))
         assertThat(p("próxima reunião")).isNull()
         assertThat(p("aumenta o volume")).isEqualTo(Volume(VolumeAction.UP))
         assertThat(p("abaixa o som")).isEqualTo(Volume(VolumeAction.DOWN))

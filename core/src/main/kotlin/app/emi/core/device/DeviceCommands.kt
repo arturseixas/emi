@@ -15,12 +15,15 @@ sealed interface DeviceCommand {
     data class Panel(val panel: SettingsPanel, val wantedOn: Boolean? = null) : DeviceCommand
     data class OpenApp(val name: String) : DeviceCommand
     data class Camera(val video: Boolean) : DeviceCommand
+    /** "toca Coldplay no Spotify": busca e toca no app de música (app = null: o primeiro instalado). */
+    data class PlaySearch(val query: String, val app: MusicApp? = null) : DeviceCommand
     data object Time : DeviceCommand
     data object Date : DeviceCommand
     data object Battery : DeviceCommand
 }
 
 enum class MediaAction { PLAY, PAUSE, NEXT, PREVIOUS }
+enum class MusicApp(val label: String) { SPOTIFY("Spotify"), YOUTUBE_MUSIC("YouTube Music"), DEEZER("Deezer"), AMAZON_MUSIC("Amazon Music"), APPLE_MUSIC("Apple Music"), YOUTUBE("YouTube") }
 enum class VolumeAction { UP, DOWN, MUTE, UNMUTE, MAX, SET }
 enum class RingerMode { NORMAL, VIBRATE, SILENT }
 enum class SettingsPanel(val label: String) {
@@ -30,8 +33,8 @@ enum class SettingsPanel(val label: String) {
 
 /**
  * Entende comandos curtos ("liga a lanterna", "timer de 5 minutos", "pausa a música", "abre o Spotify",
- * "me acorda às 6 e meia") de forma previsível e instantânea, sem gastar o modelo. Frases longas,
- * perguntas de "como fazer" e pedidos com conteúdo ("toca Coldplay") ficam para o modelo.
+ * "me acorda às 6 e meia", "toca Coldplay no Spotify") de forma previsível e instantânea, sem gastar o
+ * modelo. Frases longas e perguntas de "como fazer" ficam para o modelo.
  */
 object DeviceCommands {
 
@@ -58,7 +61,7 @@ object DeviceCommands {
         timeOrDate(n)?.let { return it }
         if (battery(n, ws)) return DeviceCommand.Battery
         if (ws.size > 12 || QUESTION_START.any { n.startsWith(it) }) return null
-        if (text.trim().endsWith("?") && ws.none { it in ON || it in OFF || it in OPEN }) return null
+        if (text.trim().endsWith("?") && ws.none { it in ON || it in OFF || it in OPEN || it in PLAY_VERBS }) return null
 
         flashlight(ws)?.let { return it }
         timer(n, ws)?.let { return it }
@@ -67,6 +70,7 @@ object DeviceCommands {
         ringer(n, ws)?.let { return it }
         volume(n, ws)?.let { return it }
         media(n, ws)?.let { return it }
+        playSearch(text, ws)?.let { return it }
         panel(n, ws)?.let { return it }
         openApp(ws)?.let { return it }
         return null
@@ -309,6 +313,64 @@ object DeviceCommands {
             n.contains("volta a tocar") || ws.any { it in play } && (hasContext || ws.size == 1 && ws[0] != "continua") && only(*play.toTypedArray()) -> DeviceCommand.Media(MediaAction.PLAY)
             else -> null
         }
+    }
+
+    // ---------- Tocar por busca ----------
+
+    private val PLAY_VERBS = setOf("toca", "tocar", "toque", "reproduz", "reproduzir", "reproduza", "play", "ouvir", "escutar", "ouve", "escuta")
+    private val PUT_VERBS = setOf("coloca", "colocar", "coloque", "bota", "botar", "bote", "poe", "por", "ponha", "manda", "solta")
+    private val MUSIC_HINTS = setOf("musica", "musicas", "cancao", "album", "playlist", "podcast", "som", "faixa", "banda", "cantor", "cantora", "artista")
+    private val NOT_MUSIC = setOf("alarme", "despertador", "celular", "telefone", "toque", "campainha", "timer", "lembrete", "vibrar", "silencioso", "volume", "lanterna",
+        "audio", "audios", "mensagem", "mensagens", "gravacao", "recado", "nota", "proxima", "proximo", "anterior", "isso", "isto")
+
+    /** App de música citado: (app, posição, quantas palavras). */
+    private fun musicApp(ws: List<String>): Triple<MusicApp, Int, Int>? {
+        for (i in ws.indices) {
+            val w = ws[i]; val next = ws.getOrNull(i + 1)
+            when {
+                w == "spotify" -> return Triple(MusicApp.SPOTIFY, i, 1)
+                (w == "youtube" || w == "yt") && next == "music" -> return Triple(MusicApp.YOUTUBE_MUSIC, i, 2)
+                w == "deezer" -> return Triple(MusicApp.DEEZER, i, 1)
+                w == "amazon" && next == "music" -> return Triple(MusicApp.AMAZON_MUSIC, i, 2)
+                w == "apple" && next == "music" -> return Triple(MusicApp.APPLE_MUSIC, i, 2)
+                w == "youtube" -> return Triple(MusicApp.YOUTUBE, i, 1)
+            }
+        }
+        return null
+    }
+
+    /**
+     * "toca Coldplay", "coloca Anitta no Spotify", "quero ouvir a playlist de treino no YouTube Music".
+     * "coloca/bota/põe" só contam com app de música ou palavra de música (senão é "coloca no vibrar", "coloca um lembrete"...).
+     */
+    private fun playSearch(original: String, ws: List<String>): DeviceCommand? {
+        val vi = ws.indexOfFirst { it in PLAY_VERBS || it in PUT_VERBS }
+        if (vi < 0 || vi > 1) return null
+        val verb = ws[vi]
+        val appHit = musicApp(ws)
+        if (verb in PUT_VERBS && appHit == null && ws.none { it in MUSIC_HINTS } && !ws.joinToString(" ").contains("pra tocar")) return null
+        var rest = ws.drop(vi + 1)
+        // Tira o app ("no Spotify", "pelo YouTube Music") e enfeites ("pra tocar", "pra mim").
+        musicApp(rest)?.let { (_, at, len) ->
+            var cut = at
+            while (cut > 0 && rest[cut - 1] in setOf("no", "na", "pelo", "pela", "do", "da", "em", "o", "a", "app")) cut--
+            rest = rest.subList(0, cut) + rest.subList(at + len, rest.size)
+        }
+        rest = rest.dropLastWhile { it in setOf("pra", "para", "tocar", "ouvir", "mim", "ai", "agora", "ja") }
+        rest = rest.dropWhile { it in setOf("a", "o", "as", "os", "um", "uma", "ai", "pra", "mim", "musica", "musicas", "cancao", "som", "de", "do", "da", "dos", "das") }
+        if (rest.isEmpty() || rest.size > 9 || rest.any { it in NOT_MUSIC }) return null
+        if (rest.all { it in FILLER || it in MUSIC_HINTS }) return null
+        return DeviceCommand.PlaySearch(originalWords(original, rest), appHit?.first)
+    }
+
+    /** Recupera as palavras como o usuário escreveu (com acento e maiúsculas) a partir das normalizadas. */
+    private fun originalWords(original: String, wanted: List<String>): String {
+        val orig = Regex("[\\p{L}\\p{N}]+").findAll(original).map { it.value }.toList()
+        val folded = orig.map { QueryParser.fold(it) }
+        for (i in 0..folded.size - wanted.size) {
+            if (folded.subList(i, i + wanted.size) == wanted) return orig.subList(i, i + wanted.size).joinToString(" ")
+        }
+        return wanted.joinToString(" ")
     }
 
     // ---------- Painéis de ajustes ----------

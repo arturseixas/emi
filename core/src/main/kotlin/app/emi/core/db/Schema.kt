@@ -2,16 +2,18 @@ package app.emi.core.db
 
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
+import app.emi.core.index.SearchText
 
 internal object Schema {
-    const val VERSION = 1
+    const val VERSION = 2
 
     fun migrate(c: SQLiteConnection, vectors: Boolean, dim: Int) {
         val current = c.longValue("PRAGMA user_version").toInt()
-        if (current < 1) {
+        if (current < VERSION) {
             c.execSQL("BEGIN")
             try {
-                v1().forEach { c.execSQL(it) }
+                if (current < 1) v1().forEach { c.execSQL(it) }
+                if (current < 2) v2(c)
                 c.execSQL("PRAGMA user_version = $VERSION")
                 c.execSQL("COMMIT")
             } catch (t: Throwable) {
@@ -20,6 +22,29 @@ internal object Schema {
             }
         }
         ensureVectorTables(c, vectors, dim)
+    }
+
+    /**
+     * v2: índice de trigramas (acha pedaços de palavra, inclusive palavras que o OCR grudou) e
+     * números normalizados no índice de palavras. Refaz os dois a partir do texto já guardado.
+     */
+    private fun v2(c: SQLiteConnection) {
+        c.execSQL("CREATE VIRTUAL TABLE chunks_tri USING fts5(text, tokenize='trigram')")
+        var last = 0L
+        while (true) {
+            val rows = c.queryList(
+                "SELECT ch.id, ch.text, i.title FROM chunks ch JOIN items i ON i.id = ch.item_id WHERE ch.id > ? ORDER BY ch.id LIMIT 500", last,
+            ) { Triple(it.getLong(0), it.getText(1), it.getText(2)) }
+            if (rows.isEmpty()) break
+            for ((id, text, title) in rows) {
+                c.exec("INSERT INTO chunks_tri(rowid, text) VALUES(?,?)", id, SearchText.forTrigram(text))
+                if (SearchText.numberTokens(text).isNotEmpty()) {
+                    c.exec("DELETE FROM chunks_fts WHERE rowid=?", id)
+                    c.exec("INSERT INTO chunks_fts(rowid, text, title) VALUES(?,?,?)", id, SearchText.forIndex(text), title)
+                }
+            }
+            last = rows.last().first
+        }
     }
 
     /** As tabelas vec0 só existem se a extensão carregou. A dimensão fica registrada no kv. */

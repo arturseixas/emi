@@ -24,8 +24,8 @@ android {
         applicationId = "app.emi"
         minSdk = 33
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.3.0"
+        versionCode = 5
+        versionName = "0.4.0"
         ndk { abiFilters += listOf("arm64-v8a") }
         externalNativeBuild {
             cmake {
@@ -144,6 +144,8 @@ dependencies {
     implementation(libs.mlkit.text)
 
     implementation(libs.okhttp)
+    implementation(libs.onnxruntime.android)
+    implementation(libs.exifinterface)
     implementation(libs.pdfbox.android)
     implementation(libs.coil.compose)
 
@@ -157,6 +159,7 @@ dependencies {
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.androidx.test.ext.junit)
     testImplementation(libs.work.testing)
+    testImplementation(libs.okhttp.mockwebserver)
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test.junit4)
     debugImplementation(libs.compose.ui.test.manifest)

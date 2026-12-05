@@ -71,6 +71,8 @@ object QueryParser {
         "the", "of", "and", "to", "in", "is", "for", "on", "my", "what", "where", "show", "find", "last", "latest",
         "dia", "mes", "semana", "ano", "passado", "passada", "hoje", "ontem", "anteontem", "neste", "nesta", "nesse", "nessa",
         "mais", "dias", "tela", "app", "aplicativo",
+        // Perguntam pelo dado, não são palavras que precisam estar escritas ("valor do Pix", "data da reunião").
+        "valor", "valores", "preco", "precos", "quantia", "data", "datas", "horario", "horarios", "reais", "real",
     )
 
     private val MONTHS = listOf("janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro")
@@ -142,7 +144,7 @@ object QueryParser {
         val terms = w.filter { t ->
             t.length > 1 && t !in FILLER && t !in RECENT && t !in sourceWords && t !in appWords && t !in monthWords &&
                 !t.all { it.isDigit() } && t != "de"
-        }.distinct().take(8)
+        }.distinct().take(8) + SearchText.queryNumbers(text).take(3)
         return LocalQuery(
             raw = text.trim(), sources = sources, newestFirst = newest, from = from, until = until,
             terms = terms, app = app, appHints = app?.let { a -> (listOf(a) + APPS[a].orEmpty()).distinct() }.orEmpty(), periodLabel = period,

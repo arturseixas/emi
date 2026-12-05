@@ -69,7 +69,7 @@ class AppGraph(val context: Context) {
     val mail by lazy { MailService(settings, secrets, egress) }
     val actions by lazy { Actions(context) }
     val device by lazy { app.emi.device.DeviceControl(context, actions) }
-    val voiceOut by lazy { app.emi.voice.VoiceOutput(context) }
+    val voiceOut by lazy { app.emi.voice.VoiceOutput(context, models, settings, scope) }
     val agent by lazy { Agent(context, this).also { it.load() } }
     val assist by lazy { app.emi.agent.Assist(this) }
 
@@ -78,7 +78,9 @@ class AppGraph(val context: Context) {
         if (!app.emi.whatsapp.WaNotificationListener.connected) app.emi.whatsapp.WaBridge.rebind(context)
         // Bolha ligada: volta a aparecer quando o app abre (o usuário pode tê-la arrastado para fora).
         scope.launch {
-            if (settings.current().bubble && !app.emi.quick.QuickAccess.bubbleShowing(context)) runCatching { app.emi.quick.QuickAccess.showBubble(context) }
+            val st = settings.current()
+            if (st.readNewScreenshots) IndexScheduler.watchScreenshots(context)
+            if (st.bubble && !app.emi.quick.QuickAccess.bubbleShowing(context)) runCatching { app.emi.quick.QuickAccess.showBubble(context) }
         }
     }
 }
